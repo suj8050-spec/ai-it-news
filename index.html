@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI·IT 뉴스 모음</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --text:#1c2230; --sub:#667085; --line:#e4e7ec; --accent:#2f5bea; --chip:#eef2ff; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#12151c; --card:#1a1f2a; --text:#e8ebf2; --sub:#98a2b3; --line:#2a3140; --accent:#7c9cff; --chip:#232b45; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.55 -apple-system,"Segoe UI","Malgun Gothic",sans-serif; }
+  header { background:var(--bg); border-bottom:1px solid var(--line); }
+  @media (min-width: 700px) { header { position:sticky; top:0; z-index:5; } }
+  .wrap { max-width:860px; margin:0 auto; padding:0 16px; }
+  .top { display:flex; align-items:baseline; justify-content:space-between; padding-top:16px; }
+  h1 { margin:0; font-size:20px; }
+  .updated { color:var(--sub); font-size:12px; }
+  .tools { display:flex; flex-wrap:wrap; gap:8px; padding:12px 0; }
+  input[type=search] { flex:1 1 220px; padding:9px 12px; border:1px solid var(--line); border-radius:8px; background:var(--card); color:var(--text); font:inherit; }
+  select { padding:9px 10px; border:1px solid var(--line); border-radius:8px; background:var(--card); color:var(--text); font:inherit; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; padding-bottom:12px; }
+  .chip { border:1px solid var(--line); background:var(--card); color:var(--sub); border-radius:999px; padding:3px 11px; font-size:13px; cursor:pointer; }
+  .chip.on { background:var(--chip); color:var(--accent); border-color:var(--accent); }
+  main { padding:16px 0 48px; }
+  .day { margin:22px 0 8px; font-size:13px; font-weight:600; color:var(--sub); }
+  article { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px 16px; margin-bottom:10px; }
+  article a.t { color:var(--text); font-weight:600; font-size:16px; text-decoration:none; }
+  article a.t:hover { color:var(--accent); }
+  article a.t:visited { color:var(--sub); }
+  .meta { color:var(--sub); font-size:12px; margin-top:4px; }
+  .meta b { color:var(--accent); font-weight:600; }
+  .sum { margin:6px 0 0; color:var(--sub); font-size:14px; }
+  .empty { text-align:center; color:var(--sub); padding:60px 0; }
+  button.more { display:block; margin:16px auto; padding:9px 22px; border:1px solid var(--line); background:var(--card); color:var(--text); border-radius:8px; cursor:pointer; font:inherit; }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <div class="top"><h1>AI·IT 뉴스 모음</h1><span class="updated" id="updated"></span></div>
+    <div class="tools">
+      <input type="search" id="q" placeholder="제목·요약 검색">
+      <select id="lang">
+        <option value="">전체 언어</option>
+        <option value="ko">한국어</option>
+        <option value="en">영어</option>
+      </select>
+      <select id="range">
+        <option value="1">오늘</option>
+        <option value="3">최근 3일</option>
+        <option value="7" selected>최근 7일</option>
+        <option value="30">최근 30일</option>
+      </select>
+    </div>
+    <div class="chips" id="chips"></div>
+  </div>
+</header>
+<main class="wrap">
+  <div id="list"></div>
+  <button class="more" id="more" hidden>더 보기</button>
+</main>
+
+<script src="data/articles.js"></script>
+<script>
+(function () {
+  const data = window.ARTICLES || { articles: [], updated: null };
+  const all = data.articles.map(a => Object.assign({}, a, { t: new Date(a.date).getTime() }));
+  const $ = id => document.getElementById(id);
+  const state = { source: '', shown: 50 };
+  const PAGE = 50;
+
+  if (data.updated) {
+    $('updated').textContent = '업데이트 ' + new Date(data.updated).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short' });
+  }
+
+  // 출처 칩
+  const sources = [...new Set(all.map(a => a.source))].sort();
+  const chips = $('chips');
+  ['', ...sources].forEach(s => {
+    const b = document.createElement('button');
+    b.className = 'chip' + (s === '' ? ' on' : '');
+    b.textContent = s || '전체 출처';
+    b.onclick = () => {
+      state.source = s; state.shown = PAGE;
+      chips.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c === b));
+      render();
+    };
+    chips.appendChild(b);
+  });
+
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+  const safeUrl = u => /^https?:\/\//i.test(u) ? u : '#';
+  const dayLabel = t => {
+    const d = new Date(t), today = new Date();
+    const diff = Math.round((new Date(today.toDateString()) - new Date(d.toDateString())) / 864e5);
+    const base = d.toLocaleDateString('ko-KR', { month: 'long', day: 'numeric', weekday: 'short' });
+    return diff === 0 ? '오늘 · ' + base : diff === 1 ? '어제 · ' + base : base;
+  };
+  const timeLabel = t => new Date(t).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', hour12: false });
+
+  function filtered() {
+    const q = $('q').value.trim().toLowerCase();
+    const lang = $('lang').value;
+    const since = Date.now() - Number($('range').value) * 864e5;
+    return all.filter(a =>
+      a.t >= since &&
+      (!lang || a.lang === lang) &&
+      (!state.source || a.source === state.source) &&
+      (!q || (a.title + ' ' + (a.summary || '')).toLowerCase().includes(q))
+    );
+  }
+
+  function render() {
+    const items = filtered();
+    const list = $('list');
+    if (!items.length) {
+      list.innerHTML = '<div class="empty">조건에 맞는 기사가 없습니다.</div>';
+      $('more').hidden = true;
+      return;
+    }
+    let html = '', lastDay = '';
+    items.slice(0, state.shown).forEach(a => {
+      const day = dayLabel(a.t);
+      if (day !== lastDay) { html += '<div class="day">' + esc(day) + '</div>'; lastDay = day; }
+      html += '<article><a class="t" href="' + esc(safeUrl(a.link)) + '" target="_blank" rel="noopener noreferrer">' + esc(a.title) + '</a>' +
+        '<div class="meta"><b>' + esc(a.source) + '</b> · ' + timeLabel(a.t) + '</div>' +
+        (a.summary ? '<p class="sum">' + esc(a.summary) + '</p>' : '') + '</article>';
+    });
+    list.innerHTML = html;
+    $('more').hidden = items.length <= state.shown;
+  }
+
+  ['q', 'lang', 'range'].forEach(id => $(id).addEventListener('input', () => { state.shown = PAGE; render(); }));
+  $('more').onclick = () => { state.shown += PAGE; render(); };
+  render();
+})();
+</script>
+</body>
+</html>
