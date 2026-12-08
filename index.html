@@ -77,6 +77,25 @@
   .harr.prev { left:-6px; } .harr.next { right:-6px; }
   .harr:hover { background:var(--accent, #3b6cf6); color:#fff; }
   .top h1 { cursor:pointer; }
+  .tag.ty { --c:#667085; background:transparent; border:1px solid var(--line); color:var(--sub); }
+  .newb { background:#e5484d; color:#fff; font-size:10px; font-weight:800; padding:0 6px; border-radius:4px; letter-spacing:.03em; }
+  .chips.ty .chip.on { background:var(--chip); }
+  .trend { margin:10px 0 2px; }
+  .trend .tl { font-size:12px; color:var(--sub); margin:0 0 2px; font-weight:700; }
+  .chip.tr b { color:var(--sub); font-weight:600; margin-left:5px; font-size:11px; }
+  .chip.tr .up { color:#e5484d; font-size:11px; margin-left:3px; }
+  .chip.tr.on b, .chip.tr.on .up { color:inherit; }
+  .bcopy, .bmtools button.act { border:1px solid var(--line); background:var(--card); color:var(--sub); border-radius:8px; padding:3px 10px; font-size:12px; cursor:pointer; margin-left:8px; }
+  .bcopy:hover, .bmtools button.act:hover { color:var(--accent); border-color:var(--accent); }
+  .bmtools { margin:10px 0 4px; display:flex; align-items:center; flex-wrap:wrap; gap:6px; }
+  .bmtools .chip { padding:2px 10px; font-size:12px; }
+  .memo { margin-top:8px; padding:7px 10px; border-radius:8px; background:color-mix(in srgb, #f5b301 14%, transparent); font-size:13px; }
+  .mtags { color:var(--accent); font-size:12px; margin-top:4px; }
+  .memobox { margin:18px 0 4px; padding:12px; border:1px dashed var(--line); border-radius:10px; }
+  .memobox[hidden] { display:none; }
+  .memobox .lab { margin-top:0; }
+  .memobox textarea, .memobox input { width:100%; margin-top:6px; padding:8px 10px; border:1px solid var(--line); border-radius:8px; background:var(--card); color:var(--text); font:inherit; font-size:14px; }
+  .memobox textarea { min-height:64px; resize:vertical; }
   .hcard { flex:0 0 232px; scroll-snap-align:start; display:flex; flex-direction:column; background:var(--card); border:1px solid var(--line);
            border-radius:14px; overflow:hidden; text-decoration:none; color:inherit; box-shadow:var(--shadow); transition:transform .15s, box-shadow .15s; }
   .hcard:hover { transform:translateY(-2px); box-shadow:var(--shadow-h); }
@@ -220,13 +239,17 @@
 <div class="hide-detail">
   <div class="wrap">
     <div class="chips" id="cats"></div>
+    <div class="chips ty" id="types"></div>
     <div class="chips" id="chips"></div>
     <label class="all"><input type="checkbox" id="hideRead"> 읽은 글 숨기기</label>
+    <label class="all" id="newLab" hidden><input type="checkbox" id="newOnly"> <b id="newTxt"></b></label>
   </div>
 </div>
 <main class="wrap">
   <div id="listView">
     <div id="hero"></div>
+    <div id="trend" class="trend" hidden></div>
+    <div id="bmtools" class="bmtools" hidden></div>
     <div id="list"></div>
     <button class="more" id="more" hidden>더 보기</button>
   </div>
@@ -242,7 +265,7 @@
   const data = window.ARTICLES || { articles: [], updated: null };
   const all = data.articles.map(a => Object.assign({}, a, { t: new Date(a.date).getTime() }));
   const $ = id => document.getElementById(id);
-  const state = { source: '', shown: 50, cat: '', hideRead: false, bm: false };
+  const state = { source: '', shown: 50, cat: '', hideRead: false, bm: false, type: '', kw: '', newOnly: false, btag: '' };
   const PAGE = 50;
 
   // 분야 키워드는 data/keywords.js 한 곳에서 관리 (수집기도 같은 파일을 사용)
@@ -258,9 +281,44 @@
     if (cats.includes('AI') && NEWTECH.test([a.title, a.title_ko, a.summary, a.summary_ko].join(' '))) cats.push('신기술');   // 카드 테두리 색은 첫 분야(AI)를 따르도록 맨 뒤에 둔다
     return cats;
   };
-  all.forEach(a => { a.cats = classify(a); });
+  // 기사 유형 (여러 개 해당 가능) — 제목·요약의 키워드로 판별
+  const TYPES = {
+    '모델·제품 출시': /(출시|공개|선보|발표).{0,14}(모델|버전|제품|서비스)|(모델|버전).{0,10}(출시|공개|선보)|\b(launch(es|ed)?|releas(e|es|ed)|unveil(s|ed)?|introduc(e|es|ed|ing)|announc(e|es|ed))\b.{0,40}\b(model|version|app|agent|api|feature|tool)s?\b|\bnew model\b|\b(gpt|claude|gemini|llama|qwen|grok|mistral|deepseek|sora|veo)[- ]?v?\d/i,
+    '논문·연구': /논문|연구진|연구팀|벤치마크|\barxiv\b|\b(paper|study|research(ers)?|benchmark|dataset|preprint)\b/i,
+    '도구·활용': /활용|사용법|튜토리얼|가이드|워크플로|프롬프트|노코드|\b(how to|tutorial|guide|workflow|prompt(s|ing)?|use cases?|case study|plugin|extension|sdk|open[- ]source)\b/i,
+    '규제·정책': /규제|법안|정책|소송|저작권|제재|표준|\b(regulat\w*|lawsuit|sues?|copyright|policy|legislation|ban(s|ned)?|eu ai act|congress|senate)\b/i,
+    '투자·M&A': /투자|인수|펀딩|유치|상장|기업가치|\b(rais(es|ed)|funding|acquir\w+|acquisition|valuation|ipo|invest\w*|series [a-d])\b/i
+  };
+  const TYPE_NAMES = Object.keys(TYPES);
+  all.forEach(a => {
+    a.cats = classify(a);
+    const text = [a.title, a.title_ko, a.summary, a.summary_ko].join(' ');
+    a.types = TYPE_NAMES.filter(k => TYPES[k].test(text));
+  });
+  // '지금 뜨는 키워드' 사전: 회사·모델·주제
+  const TOPICS = [
+    ['OpenAI·GPT', /openai|chatgpt|\bgpt[-\s]?\d|오픈ai|챗gpt|\bsora\b|\bcodex\b/i],
+    ['Anthropic·Claude', /anthropic|claude|앤트로픽|클로드/i],
+    ['Google·Gemini', /gemini|deepmind|제미나이|딥마인드|\bveo\b|notebooklm|구글/i],
+    ['Meta·Llama', /\bllama\b|메타 ai|\bmeta ai\b|meta superintelligence|라마/i],
+    ['엔비디아', /nvidia|엔비디아|\bblackwell\b|\bcuda\b/i],
+    ['Microsoft·Copilot', /microsoft|마이크로소프트|copilot|코파일럿/i],
+    ['xAI·Grok', /\bxai\b|grok|그록/i],
+    ['DeepSeek·중국 AI', /deepseek|딥시크|\bqwen\b|큐웬|alibaba|알리바바|\bkimi\b|moonshot|baidu|바이두|zhipu|\bglm\b/i],
+    ['국내 AI', /네이버|하이퍼클로바|카카오|exaone|엑사원|업스테이지|upstage|삼성|sk텔레콤|lg ai/i],
+    ['에이전트', /\bagents?\b|agentic|에이전트|\bmcp\b/i],
+    ['영상·이미지 생성', /sora|\bveo\b|runway|midjourney|diffusion|text-to-video|video generation|image generation|영상 생성|이미지 생성|영상생성|이미지생성|생성형 영상|스테이블/i],
+    ['코딩 AI', /coding|코딩|\bcursor\b|codex|claude code|vibe|바이브/i],
+    ['오픈소스·오픈웨이트', /open[- ]?source|open[- ]weights?|오픈소스|오픈웨이트/i],
+    ['추론·reasoning', /reasoning|추론|\bthinking\b|chain[- ]of[- ]thought/i],
+    ['멀티모달', /multimodal|멀티모달|vision[- ]language/i],
+    ['로봇', /robot|로봇|humanoid|휴머노이드/i],
+    ['AI 칩·GPU', /\bgpu\b|\bhbm\b|\bchips?\b|반도체|\btpu\b|\basic\b/i],
+    ['AI 규제·저작권', /regulat|규제|법안|저작권|copyright|eu ai act|lawsuit|소송/i]
+  ];
   const colorOf = a => (a.cats && a.cats.length) ? catColor(a.cats[0]) : '';
-  const tagsOf = a => (a.cats || []).map(c => '<span class="tag" style="--c:' + catColor(c) + '">' + esc(c) + '</span>').join('');
+  const tagsOf = (a, withTypes) => (a.cats || []).map(c => '<span class="tag" style="--c:' + catColor(c) + '">' + esc(c) + '</span>').join('') +
+    (withTypes ? (a.types || []).slice(0, 2).map(t => '<span class="tag ty">' + esc(t) + '</span>').join('') : '');
 
   // 같은 이미지가 여러 기사에 반복되면(사이트 로고·뉴스레터 공통 이미지 등) 썸네일로 쓰지 않는다
   const imgCount = {};
@@ -290,7 +348,7 @@
     else {
       const a = byLink[link]; if (!a) return;
       marks[link] = { title: a.title, title_ko: a.title_ko, summary: a.summary, summary_ko: a.summary_ko, lsum: a.lsum, lsum_ko: a.lsum_ko,
-                      img: a.img, source: a.source, lang: a.lang, date: a.date, link: a.link, cats: a.cats };
+                      img: a.img, source: a.source, lang: a.lang, date: a.date, link: a.link, cats: a.cats, types: a.types, memo: '', mtags: [] };
     }
     store.set('aiit.marks', marks);
     updateBmCount();
@@ -298,10 +356,17 @@
   const bmList = () => {
     const q = $('q').value.trim().toLowerCase();
     return Object.values(marks)
-      .map(a => Object.assign({}, a, { t: new Date(a.date).getTime(), dups: null, cats: a.cats || [] }))
-      .filter(a => !q || [a.title, a.summary, a.title_ko, a.summary_ko].join(' ').toLowerCase().includes(q))
+      .map(a => Object.assign({}, a, { t: new Date(a.date).getTime(), dups: null, cats: a.cats || [], types: a.types || [], mtags: a.mtags || [] }))
+      .filter(a => !q || [a.title, a.summary, a.title_ko, a.summary_ko, a.memo, (a.mtags || []).join(' ')].join(' ').toLowerCase().includes(q))
+      .filter(a => !state.btag || a.mtags.includes(state.btag))
       .sort((x, y) => y.t - x.t);
   };
+  const bmMarkdown = items => items.map(a => {
+    const sm = String(a.summary_ko || a.summary || '').replace(/^\[[^\]]{1,12}\]\s*/, '').replace(/\s+/g, ' ').slice(0, 140);
+    return '- [' + (a.title_ko || a.title) + '](' + a.link + ') — ' + a.source + ', ' + new Date(a.t).toLocaleDateString('ko-KR') +
+      (a.mtags && a.mtags.length ? ' · ' + a.mtags.map(x => '#' + x).join(' ') : '') +
+      (a.memo ? '\n  - 메모: ' + a.memo.replace(/\s*\n\s*/g, ' ') : '') + (sm ? '\n  - 요약: ' + sm : '');
+  }).join('\n');
   updateBmCount();
 
   if (data.updated) {
@@ -336,6 +401,21 @@
     catBox.appendChild(b);
   });
 
+  const typeBox = $('types');
+  ['', ...TYPE_NAMES].forEach(t => {
+    const b = document.createElement('button');
+    b.className = 'chip' + (t === '' ? ' on' : '');
+    b.textContent = t || '전체 유형';
+    b.onclick = () => {
+      state.type = t; state.shown = PAGE;
+      typeBox.querySelectorAll('.chip').forEach(x => x.classList.toggle('on', x === b));
+      render();
+    };
+    typeBox.appendChild(b);
+  });
+  let prevVisit = 0;   // 직전 방문 시각 (아래 '새 글' 계산에서 채운다)
+  const isNew = a => prevVisit > 0 && a.t > prevVisit && !read.has(a.link);
+
   function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c])); }
   function safeUrl(u) { return /^https?:\/\//i.test(u) ? u : '#'; }
   const dayLabel = t => {
@@ -346,19 +426,26 @@
   };
   const timeLabel = t => new Date(t).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', hour12: false });
   const ago = t => {
-    const h = Math.max(0, Math.round((Date.now() - t) / 36e5));
-    return h < 1 ? '방금' : h < 24 ? h + '시간 전' : Math.round(h / 24) + '일 전';
+    const m = Math.max(0, Math.round((Date.now() - t) / 6e4));
+    if (m < 5) return '방금';
+    if (m < 60) return m + '분 전';
+    const h = Math.round(m / 60);
+    return h < 24 ? h + '시간 전' : Math.round(h / 24) + '일 전';
   };
 
   function filtered() {
     const q = $('q').value.trim().toLowerCase();
     const lang = $('lang').value;
-    const since = Date.now() - Number($('range').value) * 864e5;
+    const since = state.newOnly ? 0 : Date.now() - Number($('range').value) * 864e5;
+    const kw = state.kw ? (TOPICS.find(t => t[0] === state.kw) || [])[1] : null;
     return all.filter(a =>
       a.t >= since &&
+      (!state.newOnly || isNew(a)) &&
       (!lang || a.lang === lang) &&
       (!state.source || a.source === state.source) &&
       (!state.cat || a.cats.includes(state.cat)) &&
+      (!state.type || a.types.includes(state.type)) &&
+      (!kw || kw.test([a.title, a.title_ko, a.summary, a.summary_ko].join(' '))) &&
       (!state.hideRead || !read.has(a.link)) &&
       (!q || [a.title, a.summary, a.title_ko, a.summary_ko].join(' ').toLowerCase().includes(q))
     );
@@ -409,12 +496,34 @@
     const withImg = pool.filter(a => thumbOf(a));                           // 이미지가 있는 기사가 충분하면 그것만 보여 카드가 휑하지 않게 한다
     return (withImg.length >= 4 ? withImg : pool).slice(0, 6);
   }
+  let lastHero = [];
+  // ---- 지금 뜨는 키워드: 최근 48시간 언급 수 (이전 5일 평균 대비 1.5배 이상이면 ▲) ----
+  function renderTrend() {
+    const box = $('trend');
+    if (state.bm || !all.length) { box.hidden = true; return; }
+    const now = Date.now(), r0 = now - 2 * 864e5, b0 = now - 7 * 864e5;
+    const rows = TOPICS.map(([name, rx]) => {
+      let r = 0, b = 0;
+      all.forEach(a => {
+        if (a.t < b0) return;
+        if (!rx.test([a.title, a.title_ko, a.summary, a.summary_ko].join(' '))) return;
+        if (a.t >= r0) r++; else b++;
+      });
+      const base = b / 2.5;
+      return { name, r, up: r >= 3 && r >= 1.5 * Math.max(base, 1) };
+    }).filter(x => x.r >= 2).sort((x, y) => (y.up - x.up) || (y.r - x.r)).slice(0, 12);
+    if (!rows.length) { box.hidden = true; return; }
+    box.hidden = false;
+    box.innerHTML = '<div class="tl">지금 뜨는 키워드 · 최근 48시간 언급 수</div><div class="chips" style="padding-left:0;margin-left:0">' +
+      rows.map(x => '<button type="button" class="chip tr' + (state.kw === x.name ? ' on' : '') + '" data-kw="' + esc(x.name) + '">' + esc(x.name) + '<b>' + x.r + '</b>' + (x.up ? '<span class="up">▲</span>' : '') + '</button>').join('') + '</div>';
+  }
   function renderHero() {
     const box = $('hero');
-    const plain = !state.bm && !state.source && !state.cat && !$('q').value.trim() && !$('lang').value;
+    const plain = !state.bm && !state.source && !state.cat && !state.type && !state.kw && !state.newOnly && !$('q').value.trim() && !$('lang').value;
     const items = plain ? heroItems() : [];
+    lastHero = items;
     if (items.length < 3) { box.innerHTML = ''; return; }
-    box.innerHTML = '<div class="sect"><h2>오늘의 AI 주요 기사</h2><span>최근 48시간 · 여러 매체가 함께 다룬 AI 이슈 우선</span></div><div class="hwrap"><button type="button" class="harr prev" aria-label="이전 기사" hidden>‹</button><button type="button" class="harr next" aria-label="다음 기사">›</button><div class="hero">' +
+    box.innerHTML = '<div class="sect"><h2>오늘의 AI 주요 기사<button type="button" class="bcopy" title="주요 기사를 제목·링크 목록으로 복사">브리핑 복사</button></h2><span>최근 48시간 · 여러 매체가 함께 다룬 AI 이슈 우선</span></div><div class="hwrap"><button type="button" class="harr prev" aria-label="이전 기사" hidden>‹</button><button type="button" class="harr next" aria-label="다음 기사">›</button><div class="hero">' +
       items.map(a => {
         const ko = a.title_ko && a.title_ko !== a.title, th = thumbOf(a);
         return '<a class="hcard" data-link="' + esc(a.link) + '" href="#/a/' + hid(a.link) + '" style="--c:' + (colorOf(a) || 'var(--accent)') + '">' +
@@ -441,9 +550,11 @@
     return '<article class="card' + (read.has(a.link) ? ' read' : '') + '"' + (colorOf(a) ? ' style="--c:' + colorOf(a) + '"' : '') + '>' +
       '<div class="cb">' +
         '<a class="t" data-link="' + esc(a.link) + '" href="#/a/' + hid(a.link) + '">' + esc(ko ? a.title_ko : a.title) + '</a>' +
-        '<div class="meta"><b>' + esc(a.source) + '</b><span>' + timeLabel(a.t) + '</span>' + tagsOf(a) +
+        '<div class="meta">' + (isNew(a) ? '<span class="newb">NEW</span>' : '') + '<b>' + esc(a.source) + '</b><span>' + timeLabel(a.t) + ' · ' + ago(a.t) + '</span>' + tagsOf(a, true) +
           '<button class="star' + (on ? ' on' : '') + '" type="button" data-link="' + esc(a.link) + '" aria-label="북마크" title="북마크">' + (on ? '★' : '☆') + '</button></div>' +
         (sum ? '<p class="sum">' + esc(sum) + '</p>' : '') +
+        (state.bm && a.memo ? '<div class="memo">📝 ' + esc(a.memo) + '</div>' : '') +
+        (state.bm && a.mtags && a.mtags.length ? '<div class="mtags">' + a.mtags.map(x => '#' + esc(x)).join(' ') + '</div>' : '') +
         (ko ? '<div class="orig">원문: ' + esc(a.title) + '</div>' : '') +
         (a.dups ? '<details class="same"><summary>같은 이슈 ' + a.dups.length + '건 더 보기</summary><ul>' +
           a.dups.map(d => '<li><a data-link="' + esc(d.link) + '" href="#/a/' + hid(d.link) + '">' +
@@ -454,9 +565,24 @@
     '</article>';
   }
 
+  function renderBmTools(items) {
+    const box = $('bmtools');
+    if (!state.bm) { box.hidden = true; return; }
+    box.hidden = false;
+    const tags = [...new Set(Object.values(marks).flatMap(m => m.mtags || []))].sort();
+    if (state.btag && !tags.includes(state.btag)) state.btag = '';
+    box.innerHTML = (tags.length ? '<button type="button" class="chip' + (state.btag ? '' : ' on') + '" data-btag="">모든 태그</button>' +
+      tags.map(t => '<button type="button" class="chip' + (state.btag === t ? ' on' : '') + '" data-btag="' + esc(t) + '">#' + esc(t) + '</button>').join('') : '') +
+      '<button type="button" class="act" id="bmcopy"' + (items.length ? '' : ' disabled') + '>마크다운으로 복사 (' + items.length + ')</button>';
+  }
   function render() {
     renderHero();
+    renderTrend();
     const items = state.bm ? bmList() : group(filtered());
+    renderBmTools(state.bm ? items : []);
+    const nn = all.filter(isNew).length;
+    $('newLab').hidden = !(prevVisit > 0 && (nn > 0 || state.newOnly));
+    $('newTxt').textContent = '새 글만 보기 · 마지막 방문 이후 ' + nn + '건';
     const list = $('list');
     if (!items.length) {
       list.innerHTML = '<div class="empty">' + (state.bm ? '북마크한 기사가 없습니다. 기사의 ☆ 를 눌러 보관하세요.' : '조건에 맞는 기사가 없습니다.') + '</div>';
@@ -538,7 +664,7 @@
       '<article class="card dcard"' + (colorOf(a) ? ' style="--c:' + colorOf(a) + '"' : '') + '>' +
         (th ? imgTag(th, 'dimg') : '') +
         '<div class="dpad">' +
-        '<div class="meta"><b>' + esc(a.source) + '</b><span>' + esc(fullTime(a.t)) + '</span>' + tagsOf(a) +
+        '<div class="meta"><b>' + esc(a.source) + '</b><span>' + esc(fullTime(a.t)) + '</span>' + tagsOf(a, true) +
           '<button class="star' + (on ? ' on' : '') + '" type="button" data-link="' + esc(a.link) + '" aria-label="북마크" title="북마크">' + (on ? '★' : '☆') + '</button></div>' +
         '<h2>' + esc(ko ? a.title_ko : a.title) + '</h2>' +
         (ko ? '<div class="orig">원문 제목: ' + esc(a.title) + '</div>' : '') +
@@ -548,6 +674,9 @@
               : (ko && a.summary_ko ? '<div class="note">※ 한국어는 자동 번역이라 어색할 수 있습니다.</div>' : '')) +
         '<div class="actions"><a class="go" data-link="' + esc(a.link) + '" href="' + esc(safeUrl(a.link)) + '" target="_blank" rel="noopener noreferrer">원문 보기 ↗</a>' +
           '<button class="ghost" id="share" type="button">공유 · 링크 복사</button></div>' +
+        '<div class="memobox" id="memobox" data-link="' + esc(a.link) + '"' + (on ? '' : ' hidden') + '><div class="lab">내 메모 · 소재 태그</div>' +
+          '<textarea id="memo" placeholder="이 기사를 어떻게 쓸지, 콘텐츠 아이디어 등을 적어 두세요" maxlength="1000">' + esc((marks[a.link] && marks[a.link].memo) || '') + '</textarea>' +
+          '<input id="mtags" type="text" placeholder="태그 (쉼표로 구분) 예: 영상 소재, 뉴스레터" value="' + esc(((marks[a.link] && marks[a.link].mtags) || []).join(', ')) + '"></div>' +
         (same.length ? '<div class="sameh">같은 이슈를 다룬 기사</div><ul class="samel">' +
           same.map(d => '<li><a data-link="' + esc(d.link) + '" href="#/a/' + hid(d.link) + '">' + esc(d.title_ko || d.title) + '</a> <span>' + esc(d.source) + '</span></li>').join('') + '</ul>' : '') +
         '</div>' +
@@ -581,9 +710,12 @@
   window.addEventListener('hashchange', () => { navigated = true; route(); });
   const goHome = () => {   // 제목을 누르면 홈: 상세 닫기 + 검색·분야·출처 필터 초기화 + 맨 위로
     $('q').value = ''; savedY = 0;
-    const c0 = document.querySelector('#cats .chip'), s0 = document.querySelector('#chips .chip');
+    state.kw = ''; state.newOnly = false; $('newOnly').checked = false; state.btag = '';
+    if (state.bm) { state.bm = false; $('bm').classList.remove('on'); }
+    const c0 = document.querySelector('#cats .chip'), s0 = document.querySelector('#chips .chip'), t0 = document.querySelector('#types .chip');
     if (c0 && !c0.classList.contains('on')) c0.click();
     if (s0 && !s0.classList.contains('on')) s0.click();
+    if (t0 && !t0.classList.contains('on')) t0.click();
     if (location.hash) location.hash = ''; else render();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -608,14 +740,43 @@
   applyTheme();
   function fsLevel() { const n = Number(document.documentElement.getAttribute('data-fs') || 0); return n >= 0 && n <= 2 ? n : 0; }
   const toast = msg => { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 1800); };
-  async function copyLink() {
-    const url = location.href;
-    try { await navigator.clipboard.writeText(url); toast('링크를 복사했어요'); }
+  async function copyText(text, okMsg) {
+    try { await navigator.clipboard.writeText(text); toast(okMsg); }
     catch (e) {
-      const ta = document.createElement('textarea'); ta.value = url; document.body.appendChild(ta); ta.select();
-      try { document.execCommand('copy'); toast('링크를 복사했어요'); } catch (_) { toast('복사하지 못했어요'); }
+      const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); toast(okMsg); } catch (_) { toast('복사하지 못했어요'); }
       ta.remove();
     }
+  }
+  const copyLink = () => copyText(location.href, '링크를 복사했어요');
+
+  // 트렌드 칩 · 북마크 도구 · 브리핑 복사 · 새 글만 보기
+  $('trend').addEventListener('click', e => {
+    const b = e.target.closest('[data-kw]'); if (!b) return;
+    state.kw = state.kw === b.dataset.kw ? '' : b.dataset.kw; state.shown = PAGE; render();
+  });
+  $('bmtools').addEventListener('click', e => {
+    const t = e.target.closest('[data-btag]');
+    if (t) { state.btag = t.dataset.btag; state.shown = PAGE; render(); return; }
+    if (e.target.closest('#bmcopy')) copyText(bmMarkdown(bmList()), '북마크 ' + bmList().length + '건을 마크다운으로 복사했어요');
+  });
+  $('hero').addEventListener('click', e => {
+    if (!e.target.closest('.bcopy')) return;
+    const d = new Date().toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' });
+    copyText('📌 ' + d + ' AI 주요 기사\n' + lastHero.map((a, i) => (i + 1) + '. ' + (a.title_ko || a.title) + ' (' + a.source + ')\n   ' + a.link).join('\n'), '주요 기사 ' + lastHero.length + '건을 복사했어요');
+  });
+  $('newOnly').addEventListener('change', e => { state.newOnly = e.target.checked; state.shown = PAGE; render(); });
+
+  // 마지막 방문 시각: 30분 넘게 비웠다 돌아오면 '새 세션'으로 보고, 그 이전 시각을 기준으로 새 글을 표시한다
+  {
+    const nowT = Date.now(), last = Number(lsGet('aiit.last') || 0);
+    let prev = Number(lsGet('aiit.prev') || 0);
+    if (last && nowT - last > 30 * 6e4) prev = last;
+    lsSet('aiit.prev', String(prev)); lsSet('aiit.last', String(nowT));
+    prevVisit = prev;
+    const stamp = () => lsSet('aiit.last', String(Date.now()));
+    document.addEventListener('visibilitychange', () => { if (document.hidden) stamp(); });
+    window.addEventListener('pagehide', stamp);
   }
   $('totop').onclick = () => window.scrollTo({ top: 0, behavior: 'smooth' });
 
@@ -637,10 +798,18 @@
       toggleMark(star.dataset.link);
       const on = !!marks[star.dataset.link];
       star.classList.toggle('on', on); star.textContent = on ? '★' : '☆';
+      const mb = $('memobox'); if (mb) mb.hidden = !on;
       return;
     }
     const a = e.target.closest('a[data-link]');
     if (a) markRead(a.dataset.link);
+  });
+  $('detail').addEventListener('input', e => {
+    const mb = e.target.closest('#memobox'); if (!mb) return;
+    const m = marks[mb.dataset.link]; if (!m) return;
+    m.memo = $('memo').value;
+    m.mtags = $('mtags').value.split(/[,，#]/).map(s => s.trim()).filter(Boolean).slice(0, 10);
+    store.set('aiit.marks', marks);
   });
 
   // 검색줄: 아래로 스크롤하면 숨기고, 위로 스크롤하면 다시 보여준다 (레이아웃을 바꾸지 않아 화면이 튀지 않음)
