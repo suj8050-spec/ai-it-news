@@ -147,15 +147,17 @@ $merged = $merged | Where-Object { $c = $cutoff; if ($shortKeep.ContainsKey($_.s
 # 범용 소스(filter: true)는 AI/IT 키워드(data/keywords.js)가 하나도 없는 글을 저장하지 않는다 (이미 저장된 글도 함께 제거)
 $kwText = [IO.File]::ReadAllText((Join-Path $root 'data/keywords.js'), $utf8)
 $kwJson = $kwText -replace '(?m)^\s*//.*$', '' -replace '^\s*window\.KEYWORDS\s*=\s*', '' -replace ';\s*$', ''
-$kwRegex = @(); $aiRegex = $null
+$kwRegex = @(); $aiRegex = $null; $itRegex = $null
 foreach ($p in ($kwJson | ConvertFrom-Json).PSObject.Properties) {
     $rx = [regex]::new([string]$p.Value, 'IgnoreCase, ECMAScript')   # ECMAScript: \b 를 JS 와 같게(영문 단어 기준) 동작시킴
     $kwRegex += $rx
     if ($p.Name -eq 'AI') { $aiRegex = $rx }
+    if ($p.Name -eq 'IT') { $itRegex = $rx }
 }
 # filter: true  -> AI/IT 키워드 중 하나라도 있어야 저장 / filter: "ai" -> 'AI' 키워드가 있어야 저장
 function Test-Relevant([string]$text, [string]$mode) {
     if ($mode -eq 'ai' -and $aiRegex) { return $aiRegex.IsMatch($text) }
+    if ($itRegex) { return $itRegex.IsMatch($text) }   # filter:true → AI·IT 전반 (분야 칩 키워드는 너무 넓어 쓰지 않는다)
     foreach ($r in $kwRegex) { if ($r.IsMatch($text)) { return $true } }
     return $false
 }
