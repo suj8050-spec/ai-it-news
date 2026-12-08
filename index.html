@@ -32,6 +32,13 @@
   .meta { color:var(--sub); font-size:12px; margin-top:4px; }
   .meta b { color:var(--accent); font-weight:600; }
   .sum { margin:6px 0 0; color:var(--sub); font-size:14px; }
+  .same { margin-top:8px; font-size:13px; }
+  .same summary { cursor:pointer; color:var(--accent); }
+  .same ul { margin:6px 0 0; padding-left:18px; }
+  .same li { margin:3px 0; }
+  .same a { color:var(--text); text-decoration:none; }
+  .same a:hover { color:var(--accent); }
+  .same li span { color:var(--sub); font-size:12px; }
   .orig { margin-top:6px; color:var(--sub); font-size:12px; opacity:.8; }
   .empty { text-align:center; color:var(--sub); padding:60px 0; }
   button.more { display:block; margin:16px auto; padding:9px 22px; border:1px solid var(--line); background:var(--card); color:var(--text); border-radius:8px; cursor:pointer; font:inherit; }
@@ -113,8 +120,37 @@
     );
   }
 
+  // ---- 유사 기사 묶기: 글자 2-gram Dice 유사도 (한국어 제목·원문 제목 모두 비교) ----
+  const SIM = 0.5, WINDOW = 3 * 864e5;
+  const grams = s => {
+    const c = String(s || '').toLowerCase().replace(/[^a-z0-9가-힣]/g, '');
+    const set = new Set();
+    for (let i = 0; i < c.length - 1; i++) set.add(c.substr(i, 2));
+    return set;
+  };
+  const dice = (a, b) => {
+    if (a.size < 4 || b.size < 4) return 0;
+    let n = 0; a.forEach(x => { if (b.has(x)) n++; });
+    return 2 * n / (a.size + b.size);
+  };
+  const keys = a => a._k || (a._k = [grams(a.title_ko || a.title), grams(a.title)]);
+  const similar = (a, b) => {
+    if (Math.abs(a.t - b.t) > WINDOW) return false;
+    const ka = keys(a), kb = keys(b);
+    return Math.max(dice(ka[0], kb[0]), dice(ka[1], kb[1]), dice(ka[0], kb[1]), dice(ka[1], kb[0])) >= SIM;
+  };
+  function group(items) {
+    const leads = [];
+    items.forEach(a => {
+      const lead = leads.find(l => similar(l, a));
+      if (lead) (lead.dups = lead.dups || []).push(a);
+      else { a.dups = null; leads.push(a); }
+    });
+    return leads;
+  }
+
   function render() {
-    const items = filtered();
+    const items = group(filtered());
     const list = $('list');
     if (!items.length) {
       list.innerHTML = '<div class="empty">조건에 맞는 기사가 없습니다.</div>';
@@ -129,7 +165,11 @@
       html += '<article><a class="t" href="' + esc(safeUrl(a.link)) + '" target="_blank" rel="noopener noreferrer">' + esc(ko ? a.title_ko : a.title) + '</a>' +
         '<div class="meta"><b>' + esc(a.source) + '</b> · ' + timeLabel(a.t) + '</div>' +
         ((ko ? a.summary_ko : a.summary) ? '<p class="sum">' + esc(ko ? a.summary_ko : a.summary) + '</p>' : '') +
-        (ko ? '<div class="orig">원문: ' + esc(a.title) + '</div>' : '') + '</article>';
+        (ko ? '<div class="orig">원문: ' + esc(a.title) + '</div>' : '') +
+        (a.dups ? '<details class="same"><summary>같은 이슈 ' + a.dups.length + '건 더 보기</summary><ul>' +
+          a.dups.map(d => '<li><a href="' + esc(safeUrl(d.link)) + '" target="_blank" rel="noopener noreferrer">' +
+            esc(d.title_ko || d.title) + '</a> <span>' + esc(d.source) + '</span></li>').join('') +
+          '</ul></details>' : '') + '</article>';
     });
     list.innerHTML = html;
     $('more').hidden = items.length <= state.shown;
