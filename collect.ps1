@@ -380,5 +380,33 @@ $payload = [ordered]@{ updated = $now.ToString('yyyy-MM-ddTHH:mm:ssZ'); articles
 $js = 'window.ARTICLES = ' + ($payload | ConvertTo-Json -Depth 5 -Compress) + ';'
 [IO.File]::WriteAllText($outFile, $js, $utf8)
 
+# ---- RSS 내보내기: feed.xml (피드 리더에서 이 사이트를 구독할 수 있게 한다) ----
+try {
+    $siteUrl = 'https://suj8050-spec.github.io/ai-it-news/'
+    $esc = { param($s) [Security.SecurityElement]::Escape([string]$s) }
+    $sb = New-Object System.Text.StringBuilder
+    [void]$sb.AppendLine('<?xml version="1.0" encoding="UTF-8"?>')
+    [void]$sb.AppendLine('<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom"><channel>')
+    [void]$sb.AppendLine('<title>AI·IT 뉴스 모음</title><link>' + $siteUrl + '</link>')
+    [void]$sb.AppendLine('<description>AI 신기술·IT 기사를 자동 수집한 모음 (영문은 자동 번역)</description><language>ko</language>')
+    [void]$sb.AppendLine('<atom:link href="' + $siteUrl + 'feed.xml" rel="self" type="application/rss+xml"/>')
+    [void]$sb.AppendLine('<lastBuildDate>' + $now.ToString('r') + '</lastBuildDate>')
+    foreach ($a in @($merged | Select-Object -First 80)) {
+        $ko = $a.title_ko -and $a.title_ko -ne $a.title
+        $t = if ($ko) { $a.title_ko } else { $a.title }
+        $body = if ($ko) { if ($a.lsum_ko) { $a.lsum_ko } else { $a.summary_ko } } else { if ($a.lsum) { $a.lsum } else { $a.summary } }
+        if (-not $body) { $body = $a.summary }
+        $desc = [string]$body
+        if ($ko) { $desc += "`n[원문 제목] " + $a.title }
+        $pd = [datetime]::Parse($a.date, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::AdjustToUniversal)
+        [void]$sb.AppendLine('<item><title>' + (& $esc $t) + '</title><link>' + (& $esc $a.link) + '</link><guid isPermaLink="true">' + (& $esc $a.link) + '</guid>' +
+            '<pubDate>' + $pd.ToString('r') + '</pubDate><category>' + (& $esc $a.source) + '</category>' +
+            '<description>' + (& $esc $desc) + '</description></item>')
+    }
+    [void]$sb.AppendLine('</channel></rss>')
+    [IO.File]::WriteAllText((Join-Path $root 'feed.xml'), $sb.ToString(), $utf8)
+    'RSS: feed.xml 생성'
+} catch { 'RSS 생성 실패: ' + $_.Exception.Message }
+
 $report
 "합계: {0} 건 저장 -> {1}" -f @($merged).Count, $outFile

@@ -20,11 +20,19 @@ jobs:
       - name: Collect feeds
         shell: pwsh
         run: ./collect.ps1
+      - name: Notify keyword alerts
+        shell: pwsh
+        continue-on-error: true
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+        run: ./notify.ps1
       - name: Commit updated data
         run: |
           git config user.name "article-bot"
           git config user.email "bot@users.noreply.github.com"
-          git add data/articles.js
+          git add data/articles.js feed.xml
           git diff --staged --quiet && exit 0
           git commit -m "chore: update articles"
           git pull --rebase -X theirs origin main || true
