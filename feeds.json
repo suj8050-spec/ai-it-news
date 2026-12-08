@@ -1,5 +1,5 @@
 [
-  { "name": "요즘IT",          "url": "https://yozm.wishket.com/magazine/feed/",                          "lang": "ko" },
+  { "name": "요즘IT",          "url": "https://yozm.wishket.com/magazine/feed/",                          "lang": "ko", "dateFromPage": true },
   { "name": "GeekNews",        "url": "https://news.hada.io/rss/news",                                    "lang": "ko" },
   { "name": "AI타임스",        "url": "https://www.aitimes.com/rss/allArticle.xml",                       "lang": "ko" },
   { "name": "ZDNet Korea",     "url": "https://feeds.feedburner.com/zdkorea",                             "lang": "ko" },

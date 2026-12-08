@@ -124,6 +124,32 @@ $cutoff = $now.AddDays(-$keepDays)
 $merged = $merged | Where-Object { [datetime]::Parse($_.date, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::AdjustToUniversal) -gt $cutoff } |
     Sort-Object { $_.date } -Descending | Select-Object -First $maxItems
 
+# 피드에 기사별 날짜가 없는 소스(dateFromPage)는 상세 페이지의 발행일(JSON-LD datePublished)을 읽어 보정
+$pageSources = @($feeds | Where-Object { $_.dateFromPage } | ForEach-Object { $_.name })
+$maxPageDates = 60
+$pd = 0; $pdFail = 0
+foreach ($a in $merged) {
+    if ($pageSources -notcontains $a.source -or $a.pagedate) { continue }
+    if ($pd -ge $maxPageDates -or $pdFail -ge 5) { break }
+    try {
+        # 슬래시 없는 주소는 308 리다이렉트되는데 PowerShell 5.1 은 따라가지 못하므로 슬래시를 붙여 요청
+        $pageUrl = $a.link.TrimEnd('/') + '/'
+        $pr = Invoke-WebRequest -Uri $pageUrl -UseBasicParsing -TimeoutSec 25 -UserAgent 'Mozilla/5.0 (compatible; ArticleCollector/1.0)'
+        $html = $utf8.GetString($pr.RawContentStream.ToArray())
+        $m = [regex]::Match($html, '"datePublished"\s*:\s*"([^"]+)"')
+        $d = $null
+        if ($m.Success) { $d = Parse-Date $m.Groups[1].Value }
+        if ($d) {
+            $a.date = $d.ToString('yyyy-MM-ddTHH:mm:ssZ')
+            $a | Add-Member -NotePropertyName pagedate -NotePropertyValue $true -Force
+            $pd++
+        } else { $pdFail++ }
+        Start-Sleep -Milliseconds 300
+    } catch { $pdFail++ }
+}
+if ($pd -gt 0) { $merged = @($merged | Sort-Object { $_.date } -Descending) }
+"발행일 보정: {0} 건 완료, {1} 건 실패" -f $pd, $pdFail
+
 # 영문 기사 한국어 번역 (이미 번역된 기사는 건너뜀, 실행당 최대 $maxTranslate 건)
 $maxTranslate = 200
 function Translate-Ko([string]$text) {
