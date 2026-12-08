@@ -124,6 +124,31 @@ $cutoff = $now.AddDays(-$keepDays)
 $merged = $merged | Where-Object { [datetime]::Parse($_.date, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::AdjustToUniversal) -gt $cutoff } |
     Sort-Object { $_.date } -Descending | Select-Object -First $maxItems
 
+# 영문 기사 한국어 번역 (이미 번역된 기사는 건너뜀, 실행당 최대 $maxTranslate 건)
+$maxTranslate = 200
+function Translate-Ko([string]$text) {
+    if (-not $text) { return '' }
+    $q = [uri]::EscapeDataString($text)
+    $r = Invoke-WebRequest "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=ko&dt=t&q=$q" -UseBasicParsing -TimeoutSec 20
+    $t = $utf8.GetString($r.RawContentStream.ToArray())
+    $j = $t | ConvertFrom-Json
+    return (($j[0] | ForEach-Object { $_[0] }) -join '')
+}
+$done = 0; $failed = 0
+foreach ($a in $merged) {
+    if ($a.lang -ne 'en' -or $a.title_ko) { continue }
+    if ($done -ge $maxTranslate -or $failed -ge 5) { break }
+    try {
+        $tk = Translate-Ko $a.title
+        $sk = Translate-Ko $a.summary
+        $a | Add-Member -NotePropertyName title_ko -NotePropertyValue $tk -Force
+        $a | Add-Member -NotePropertyName summary_ko -NotePropertyValue $sk -Force
+        $done++
+        Start-Sleep -Milliseconds 200
+    } catch { $failed++ }
+}
+"번역: {0} 건 완료, {1} 건 실패" -f $done, $failed
+
 $payload = [ordered]@{ updated = $now.ToString('yyyy-MM-ddTHH:mm:ssZ'); articles = @($merged) }
 $js = 'window.ARTICLES = ' + ($payload | ConvertTo-Json -Depth 5 -Compress) + ';'
 [IO.File]::WriteAllText($outFile, $js, $utf8)

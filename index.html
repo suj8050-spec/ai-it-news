@@ -32,6 +32,7 @@
   .meta { color:var(--sub); font-size:12px; margin-top:4px; }
   .meta b { color:var(--accent); font-weight:600; }
   .sum { margin:6px 0 0; color:var(--sub); font-size:14px; }
+  .orig { margin-top:6px; color:var(--sub); font-size:12px; opacity:.8; }
   .empty { text-align:center; color:var(--sub); padding:60px 0; }
   button.more { display:block; margin:16px auto; padding:9px 22px; border:1px solid var(--line); background:var(--card); color:var(--text); border-radius:8px; cursor:pointer; font:inherit; }
 </style>
@@ -108,7 +109,7 @@
       a.t >= since &&
       (!lang || a.lang === lang) &&
       (!state.source || a.source === state.source) &&
-      (!q || (a.title + ' ' + (a.summary || '')).toLowerCase().includes(q))
+      (!q || [a.title, a.summary, a.title_ko, a.summary_ko].join(' ').toLowerCase().includes(q))
     );
   }
 
@@ -124,9 +125,11 @@
     items.slice(0, state.shown).forEach(a => {
       const day = dayLabel(a.t);
       if (day !== lastDay) { html += '<div class="day">' + esc(day) + '</div>'; lastDay = day; }
-      html += '<article><a class="t" href="' + esc(safeUrl(a.link)) + '" target="_blank" rel="noopener noreferrer">' + esc(a.title) + '</a>' +
+      const ko = a.title_ko && a.title_ko !== a.title;
+      html += '<article><a class="t" href="' + esc(safeUrl(a.link)) + '" target="_blank" rel="noopener noreferrer">' + esc(ko ? a.title_ko : a.title) + '</a>' +
         '<div class="meta"><b>' + esc(a.source) + '</b> · ' + timeLabel(a.t) + '</div>' +
-        (a.summary ? '<p class="sum">' + esc(a.summary) + '</p>' : '') + '</article>';
+        ((ko ? a.summary_ko : a.summary) ? '<p class="sum">' + esc(ko ? a.summary_ko : a.summary) + '</p>' : '') +
+        (ko ? '<div class="orig">원문: ' + esc(a.title) + '</div>' : '') + '</article>';
     });
     list.innerHTML = html;
     $('more').hidden = items.length <= state.shown;
