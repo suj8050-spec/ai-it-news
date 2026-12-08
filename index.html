@@ -71,6 +71,12 @@
   .sect span { color:var(--sub); font-size:12px; }
   .hero { display:flex; gap:12px; overflow-x:auto; padding:2px 16px 12px; margin:0 -16px; scroll-snap-type:x proximity; scrollbar-width:none; }
   .hero::-webkit-scrollbar { display:none; }
+  .hwrap { position:relative; }
+  .harr { position:absolute; top:calc(50% - 6px); transform:translateY(-50%); z-index:5; width:36px; height:36px; border-radius:50%; border:1px solid var(--line, #d0d5dd); background:var(--card, #fff); color:var(--text, #111); font-size:22px; line-height:1; cursor:pointer; box-shadow:0 2px 8px rgba(0,0,0,.18); padding:0 0 3px; }
+  .harr[hidden] { display:none; }
+  .harr.prev { left:-6px; } .harr.next { right:-6px; }
+  .harr:hover { background:var(--accent, #3b6cf6); color:#fff; }
+  .top h1 { cursor:pointer; }
   .hcard { flex:0 0 232px; scroll-snap-align:start; display:flex; flex-direction:column; background:var(--card); border:1px solid var(--line);
            border-radius:14px; overflow:hidden; text-decoration:none; color:inherit; box-shadow:var(--shadow); transition:transform .15s, box-shadow .15s; }
   .hcard:hover { transform:translateY(-2px); box-shadow:var(--shadow-h); }
@@ -182,7 +188,7 @@
 </head>
 <body>
 <div class="hide-detail">
-  <div class="wrap"><div class="top"><h1>AI<span>·</span>IT 뉴스 모음</h1>
+  <div class="wrap"><div class="top"><h1 id="home" role="link" tabindex="0" title="홈으로">AI<span>·</span>IT 뉴스 모음</h1>
     <span class="top-r"><span class="updated" id="updated"></span><button class="themebtn" id="theme" type="button" aria-label="화면 테마 바꾸기"></button></span>
   </div></div>
 </div>
@@ -400,14 +406,24 @@
     const plain = !state.bm && !state.source && !state.cat && !$('q').value.trim() && !$('lang').value;
     const items = plain ? heroItems() : [];
     if (items.length < 3) { box.innerHTML = ''; return; }
-    box.innerHTML = '<div class="sect"><h2>오늘의 AI 주요 기사</h2><span>최근 48시간 · 여러 매체가 함께 다룬 AI 이슈 우선</span></div><div class="hero">' +
+    box.innerHTML = '<div class="sect"><h2>오늘의 AI 주요 기사</h2><span>최근 48시간 · 여러 매체가 함께 다룬 AI 이슈 우선</span></div><div class="hwrap"><button type="button" class="harr prev" aria-label="이전 기사" hidden>‹</button><button type="button" class="harr next" aria-label="다음 기사">›</button><div class="hero">' +
       items.map(a => {
         const ko = a.title_ko && a.title_ko !== a.title, th = thumbOf(a);
         return '<a class="hcard" data-link="' + esc(a.link) + '" href="#/a/' + hid(a.link) + '" style="--c:' + (colorOf(a) || 'var(--accent)') + '">' +
           '<div class="himg">' + (th ? imgTag(th) : '') + (a.nsrc > 1 ? '<span class="hbadge">' + a.nsrc + '개 매체 보도</span>' : '') + '</div>' +
           '<div class="hbody"><div class="hmeta"><b>' + esc(a.source) + '</b> · ' + ago(a.t) + '</div>' +
           '<div class="ht">' + esc(ko ? a.title_ko : a.title) + '</div></div></a>';
-      }).join('') + '</div>';
+      }).join('') + '</div></div>';
+    const strip = box.querySelector('.hero'), pv = box.querySelector('.prev'), nx = box.querySelector('.next');
+    const upd = () => {
+      pv.hidden = strip.scrollLeft < 24;
+      nx.hidden = strip.scrollLeft + strip.clientWidth >= strip.scrollWidth - 8;
+    };
+    const step = dir => strip.scrollBy({ left: dir * Math.max(200, strip.clientWidth * 0.8), behavior: 'smooth' });
+    pv.onclick = () => step(-1); nx.onclick = () => step(1);
+    strip.addEventListener('scroll', upd, { passive: true });
+    window.addEventListener('resize', upd);
+    upd(); setTimeout(upd, 300);
   }
 
   function cardHtml(a) {
@@ -555,6 +571,16 @@
     setTimeout(() => { if (location.hash === h) location.hash = ''; }, 250);   // 뒤로 가기가 안 먹히는 환경 대비
   };
   window.addEventListener('hashchange', () => { navigated = true; route(); });
+  const goHome = () => {   // 제목을 누르면 홈: 상세 닫기 + 검색·분야·출처 필터 초기화 + 맨 위로
+    $('q').value = ''; savedY = 0;
+    const c0 = document.querySelector('#cats .chip'), s0 = document.querySelector('#chips .chip');
+    if (c0 && !c0.classList.contains('on')) c0.click();
+    if (s0 && !s0.classList.contains('on')) s0.click();
+    if (location.hash) location.hash = ''; else render();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+  $('home').addEventListener('click', goHome);
+  $('home').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); goHome(); } });
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape' && inDetail) goBack();
     const tag = (e.target.tagName || '').toLowerCase();
