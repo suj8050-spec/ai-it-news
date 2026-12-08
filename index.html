@@ -34,7 +34,14 @@
   .sum { margin:6px 0 0; color:var(--sub); font-size:14px; }
   .chip.cat.on { background:var(--accent); color:#fff; }
   .tag { display:inline-block; margin-left:4px; padding:0 7px; border-radius:999px; background:var(--chip); color:var(--accent); font-size:11px; }
-  label.all { display:block; padding-bottom:10px; color:var(--sub); font-size:12px; cursor:pointer; }
+  label.all { display:inline-block; margin-right:14px; padding-bottom:10px; color:var(--sub); font-size:12px; cursor:pointer; }
+  .bmbtn { font-size:14px; padding:6px 12px; }
+  .bmbtn.on { background:#f5b301; border-color:#f5b301; color:#222; }
+  article { position:relative; padding-right:48px; }
+  .star { position:absolute; top:8px; right:10px; border:0; background:none; font-size:22px; line-height:1; color:var(--sub); cursor:pointer; padding:4px; }
+  .star:hover, .star.on { color:#f5b301; }
+  article.read a.t { color:var(--sub); font-weight:500; }
+  article.read .sum { opacity:.7; }
   .same { margin-top:8px; font-size:13px; }
   .same summary { cursor:pointer; color:var(--accent); }
   .same ul { margin:6px 0 0; padding-left:18px; }
@@ -64,9 +71,11 @@
         <option value="7" selected>최근 7일</option>
         <option value="30">최근 30일</option>
       </select>
+      <button class="chip bmbtn" id="bm" type="button">★ 북마크 <span id="bmn">0</span></button>
     </div>
     <div class="chips" id="cats"></div>
     <div class="chips" id="chips"></div>
+    <label class="all"><input type="checkbox" id="hideRead"> 읽은 글 숨기기</label>
     <label class="all"><input type="checkbox" id="showAll"> IT와 무관해 보이는 글(Hacker News·Ars Technica)도 보기</label>
   </div>
 </header>
@@ -86,7 +95,7 @@
 
   // ---- 분야 태그 (키워드 기반) ----
   const CATS = {
-    'AI': /\b(ai|llm|llms|gpt|chatgpt|openai|anthropic|claude|gemini|deepmind|copilot|agents?|agentic|machine learning|deep learning|neural|diffusion|transformers?|generative|nvidia|mistral|llama|hugging ?face|cohere|perplexity|xai|grok|rag|inference|speech|transcriw*|multimodal|embeddings?|fine-?tunw*|chatbot|robot(s|ics)?)\b|인공지능|생성형|에이전트|머신러닝|딥러닝|언어\s?모델|챗봇|오픈ai|앤트로픽|엔비디아|로봇/i,
+    'AI': /\b(ai|llm|llms|gpt|chatgpt|openai|anthropic|claude|gemini|deepmind|copilot|agents?|agentic|machine learning|deep learning|neural|diffusion|transformers?|generative|nvidia|mistral|llama|hugging ?face|cohere|perplexity|xai|grok|rag|inference|speech|transcri\w*|multimodal|embeddings?|fine-?tun\w*|chatbot|robot(s|ics)?)\b|인공지능|생성형|에이전트|머신러닝|딥러닝|언어\s?모델|챗봇|오픈ai|앤트로픽|엔비디아|로봇/i,
     '보안': /\b(security|vulnerabilit\w*|exploit\w*|malware|ransomware|breach\w*|cve-\d+|zero-day|phishing|encryption|cyber\w*|crypto\w*|elliptic|authentication|privacy|hack\w*|backdoor|botnet|firewall|spyware)\b|보안|취약점|해킹|랜섬웨어|악성코드|유출|암호|타원\s?곡선|사이버|개인정보|인증/i,
     '개발': /\b(developers?|programming|open[- ]source|github|rust|python|javascript|typescript|golang|api|sdk|framework|compiler|linux|kernel|software|coding|vibe ?cod\w*|devtools?|database|sql|browser|android|ios|librar(y|ies)|ui|ux|web|app|apps|plugin|extension|cli|terminal|git|npm|wasm)\b|개발|라이브러리|웹|앱|오픈소스|프로그래밍|코딩|바이브코딩|소프트웨어|프레임워크/i,
     '클라우드': /\b(cloud|aws|azure|gcp|kubernetes|docker|data ?centers?|serverless|devops|infrastructure|cdn|saas)\b|클라우드|데이터\s?센터|인프라/i,
@@ -101,6 +110,42 @@
   all.forEach(a => { a.cats = classify(a); });
   state.cat = '';
   state.showAll = false;
+  state.hideRead = false;
+  state.bm = false;
+
+  // ---- 읽음 표시 · 북마크 (이 브라우저의 localStorage 에만 저장) ----
+  const store = {
+    get(k, d) { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+  };
+  const read = new Set(store.get('aiit.read', []));
+  let marks = store.get('aiit.marks', {});
+  const byLink = {};
+  all.forEach(a => { byLink[a.link] = a; });
+  const markRead = link => {
+    if (!link || read.has(link)) return;
+    read.add(link);
+    store.set('aiit.read', [...read].slice(-3000));
+  };
+  const updateBmCount = () => { $('bmn').textContent = Object.keys(marks).length; };
+  const toggleMark = link => {
+    if (marks[link]) { delete marks[link]; }
+    else {
+      const a = byLink[link]; if (!a) return;
+      marks[link] = { title: a.title, title_ko: a.title_ko, summary: a.summary, summary_ko: a.summary_ko,
+                      source: a.source, lang: a.lang, date: a.date, link: a.link, cats: a.cats };
+    }
+    store.set('aiit.marks', marks);
+    updateBmCount();
+  };
+  const bmList = () => {
+    const q = $('q').value.trim().toLowerCase();
+    return Object.values(marks)
+      .map(a => Object.assign({}, a, { t: new Date(a.date).getTime(), dups: null, cats: a.cats || [] }))
+      .filter(a => !q || [a.title, a.summary, a.title_ko, a.summary_ko].join(' ').toLowerCase().includes(q))
+      .sort((x, y) => y.t - x.t);
+  };
+  updateBmCount();
 
   if (data.updated) {
     $('updated').textContent = '업데이트 ' + new Date(data.updated).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short' });
@@ -156,6 +201,7 @@
       (!state.source || a.source === state.source) &&
       (!state.cat || a.cats.includes(state.cat)) &&
       (state.showAll || !GENERAL.includes(a.source) || a.cats.length > 0) &&
+      (!state.hideRead || !read.has(a.link)) &&
       (!q || [a.title, a.summary, a.title_ko, a.summary_ko].join(' ').toLowerCase().includes(q))
     );
   }
@@ -190,10 +236,10 @@
   }
 
   function render() {
-    const items = group(filtered());
+    const items = state.bm ? bmList() : group(filtered());
     const list = $('list');
     if (!items.length) {
-      list.innerHTML = '<div class="empty">조건에 맞는 기사가 없습니다.</div>';
+      list.innerHTML = '<div class="empty">' + (state.bm ? '북마크한 기사가 없습니다. 기사 오른쪽 위의 ☆ 를 눌러 보관하세요.' : '조건에 맞는 기사가 없습니다.') + '</div>';
       $('more').hidden = true;
       return;
     }
@@ -202,13 +248,16 @@
       const day = dayLabel(a.t);
       if (day !== lastDay) { html += '<div class="day">' + esc(day) + '</div>'; lastDay = day; }
       const ko = a.title_ko && a.title_ko !== a.title;
-      html += '<article><a class="t" href="' + esc(safeUrl(a.link)) + '" target="_blank" rel="noopener noreferrer">' + esc(ko ? a.title_ko : a.title) + '</a>' +
+      const on = !!marks[a.link];
+      html += '<article class="' + (read.has(a.link) ? 'read' : '') + '">' +
+        '<button class="star' + (on ? ' on' : '') + '" type="button" data-link="' + esc(a.link) + '" aria-label="북마크" title="북마크">' + (on ? '★' : '☆') + '</button>' +
+        '<a class="t" data-link="' + esc(a.link) + '" href="' + esc(safeUrl(a.link)) + '" target="_blank" rel="noopener noreferrer">' + esc(ko ? a.title_ko : a.title) + '</a>' +
         '<div class="meta"><b>' + esc(a.source) + '</b> · ' + timeLabel(a.t) +
           a.cats.map(c => ' <span class="tag">' + esc(c) + '</span>').join('') + '</div>' +
         ((ko ? a.summary_ko : a.summary) ? '<p class="sum">' + esc(ko ? a.summary_ko : a.summary) + '</p>' : '') +
         (ko ? '<div class="orig">원문: ' + esc(a.title) + '</div>' : '') +
         (a.dups ? '<details class="same"><summary>같은 이슈 ' + a.dups.length + '건 더 보기</summary><ul>' +
-          a.dups.map(d => '<li><a href="' + esc(safeUrl(d.link)) + '" target="_blank" rel="noopener noreferrer">' +
+          a.dups.map(d => '<li><a data-link="' + esc(d.link) + '" href="' + esc(safeUrl(d.link)) + '" target="_blank" rel="noopener noreferrer">' +
             esc(d.title_ko || d.title) + '</a> <span>' + esc(d.source) + '</span></li>').join('') +
           '</ul></details>' : '') + '</article>';
     });
@@ -218,6 +267,28 @@
 
   ['q', 'lang', 'range'].forEach(id => $(id).addEventListener('input', () => { state.shown = PAGE; render(); }));
   $('more').onclick = () => { state.shown += PAGE; render(); };
+  $('hideRead').addEventListener('change', e => { state.hideRead = e.target.checked; state.shown = PAGE; render(); });
+  $('bm').onclick = () => {
+    state.bm = !state.bm; state.shown = PAGE;
+    $('bm').classList.toggle('on', state.bm);
+    render();
+  };
+  $('list').addEventListener('click', e => {
+    const star = e.target.closest('.star');
+    if (star) {
+      toggleMark(star.dataset.link);
+      if (state.bm) { render(); return; }
+      const on = !!marks[star.dataset.link];
+      star.classList.toggle('on', on); star.textContent = on ? '★' : '☆';
+      return;
+    }
+    const a = e.target.closest('a[data-link]');
+    if (a) { markRead(a.dataset.link); const art = a.closest('article'); if (art && a.classList.contains('t')) art.classList.add('read'); }
+  });
+  $('list').addEventListener('auxclick', e => {   // 마우스 가운데 버튼으로 새 탭 열기
+    const a = e.target.closest('a[data-link]');
+    if (a) { markRead(a.dataset.link); const art = a.closest('article'); if (art && a.classList.contains('t')) art.classList.add('read'); }
+  });
   render();
 })();
 </script>
