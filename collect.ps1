@@ -289,21 +289,49 @@ function Get-KeySentences([string]$title, [string]$text, [int]$maxChars) {
     return (($pick | Sort-Object | ForEach-Object { $cand[$_] }) -join ' ')
 }
 
+function Get-OgImage([string]$html, [string]$base) {
+    $head = $html
+    if ($head.Length -gt 200000) { $head = $head.Substring(0, 200000) }
+    $pats = @(
+        '<meta[^>]+(?:property|name)=["'']og:image(?::secure_url)?["''][^>]*?content=["'']([^"'']+)["'']',
+        '<meta[^>]+content=["'']([^"'']+)["''][^>]*?(?:property|name)=["'']og:image["'']',
+        '<meta[^>]+(?:property|name)=["'']twitter:image(?::src)?["''][^>]*?content=["'']([^"'']+)["'']'
+    )
+    foreach ($p in $pats) {
+        $m = [regex]::Match($head, $p, 'IgnoreCase')
+        if (-not $m.Success) { continue }
+        $u = [System.Net.WebUtility]::HtmlDecode($m.Groups[1].Value).Trim()
+        try { $abs = [uri]::new([uri]$base, $u).AbsoluteUri } catch { continue }
+        if ($abs -match '^https?://') { return $abs }
+    }
+    return ''
+}
+
 $noExtract = @($feeds | Where-Object { $_.noExtract } | ForEach-Object { $_.name })   # 본문 수집을 막는 소스
 $srcFail = @{}
 $ex = 0; $exFail = 0
 foreach ($a in $merged) {
-    if ($a.lsum -or $a.ext -or [int]$a.extTry -ge 2) { continue }
     if ($noExtract -contains $a.source -or [int]$srcFail[$a.source] -ge 3) { continue }   # 한 소스가 3번 실패하면 이번 실행에서는 그 소스만 건너뜀
+    if ([int]$a.extTry -ge 2) { continue }
+    $needSum = -not ($a.lsum -or $a.ext)
+    $needImg = -not $a.imgTried          # 대표 이미지(og:image)도 같은 페이지에서 한 번에 읽는다
+    if (-not $needSum -and -not $needImg) { continue }
     if ($ex -ge $MaxExtract -or $exFail -ge 60) { break }
     try {
         $html = Get-PageHtml $a.link
         if ($html.Length -gt 1500000) { $html = $html.Substring(0, 1500000) }
-        $body = Get-BodyText $html
-        $ls = ''
-        if ($body.Length -ge 300) { $ls = Get-KeySentences $a.title $body 520 }
-        $a | Add-Member -NotePropertyName ext -NotePropertyValue 1 -Force
-        if ($ls -and $ls.Length -gt 80) { $a | Add-Member -NotePropertyName lsum -NotePropertyValue $ls -Force }
+        if ($needSum) {
+            $body = Get-BodyText $html
+            $ls = ''
+            if ($body.Length -ge 300) { $ls = Get-KeySentences $a.title $body 520 }
+            $a | Add-Member -NotePropertyName ext -NotePropertyValue 1 -Force
+            if ($ls -and $ls.Length -gt 80) { $a | Add-Member -NotePropertyName lsum -NotePropertyValue $ls -Force }
+        }
+        if ($needImg) {
+            $img = Get-OgImage $html $a.link
+            if ($img) { $a | Add-Member -NotePropertyName img -NotePropertyValue $img -Force }
+            $a | Add-Member -NotePropertyName imgTried -NotePropertyValue 1 -Force
+        }
         $ex++
         Start-Sleep -Milliseconds 300
     } catch {
