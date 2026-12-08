@@ -3,7 +3,7 @@
   { "name": "인공지능신문",      "url": "https://www.aitimes.kr/rss/allArticle.xml",                          "lang": "ko" },
   { "name": "요즘IT",            "url": "https://yozm.wishket.com/magazine/feed/",                            "lang": "ko", "dateFromPage": true, "filter": true },
   { "name": "GeekNews",          "url": "https://news.hada.io/rss/news",                                      "lang": "ko", "noExtract": true, "filter": "ai" },
-  { "name": "ZDNet Korea",       "url": "https://feeds.feedburner.com/zdkorea",                               "lang": "ko", "filter": true },
+  { "name": "ZDNet Korea",       "url": "https://feeds.feedburner.com/zdkorea",                               "lang": "ko", "filter": "ai" },
   { "name": "바이라인네트워크",  "url": "https://byline.network/feed/",                                       "lang": "ko", "filter": "ai" },
   { "name": "카카오 테크",       "url": "https://tech.kakao.com/feed/",                                       "lang": "ko", "filter": "ai" },
   { "name": "네이버 D2",         "url": "https://d2.naver.com/d2.atom",                                       "lang": "ko", "filter": "ai" },

@@ -400,6 +400,31 @@ $payload = [ordered]@{ updated = $now.ToString('yyyy-MM-ddTHH:mm:ssZ'); articles
 $js = 'window.ARTICLES = ' + ($payload | ConvertTo-Json -Depth 5 -Compress) + ';'
 [IO.File]::WriteAllText($outFile, $js, $utf8)
 
+# ---- 화면용 분리 파일: list.js(가벼운 목록) + detail.js(상세 요약, 기사를 열 때만 불러옴) ----
+# articles.js 는 수집기·알림이 쓰는 전체 원본이고, 화면(index.html)은 list.js 만 먼저 읽어 첫 로딩이 빠르다.
+try {
+    $cut = { param($s, $n) $s = [string]$s; if ($s.Length -gt $n) { $s.Substring(0, $n - 1) + '…' } else { $s } }
+    $slim = @(); $det = [ordered]@{}
+    foreach ($a in @($merged)) {
+        $o = [ordered]@{ title = $a.title; link = $a.link; source = $a.source; lang = $a.lang; date = $a.date }
+        if ($a.title_ko) { $o.title_ko = $a.title_ko }
+        if ($a.summary) { $o.summary = & $cut $a.summary 180 }
+        if ($a.summary_ko) { $o.summary_ko = & $cut $a.summary_ko 180 }
+        if ($a.img) { $o.img = $a.img }
+        $slim += $o
+        $d = [ordered]@{}
+        if ($a.lsum) { $d.lsum = $a.lsum }
+        if ($a.lsum_ko) { $d.lsum_ko = $a.lsum_ko }
+        if ($a.summary -and ([string]$a.summary).Length -gt 180) { $d.summary = $a.summary }
+        if ($a.summary_ko -and ([string]$a.summary_ko).Length -gt 180) { $d.summary_ko = $a.summary_ko }
+        if ($d.Count) { $det[[string]$a.link] = $d }
+    }
+    $stamp = $now.ToString('yyyy-MM-ddTHH:mm:ssZ')
+    [IO.File]::WriteAllText((Join-Path $root 'data/list.js'), ('window.ARTICLES = ' + ([ordered]@{ updated = $stamp; articles = $slim; health = @($health) } | ConvertTo-Json -Depth 6 -Compress) + ';'), $utf8)
+    [IO.File]::WriteAllText((Join-Path $root 'data/detail.js'), ('window.DETAILS = ' + ([ordered]@{ updated = $stamp; d = $det } | ConvertTo-Json -Depth 6 -Compress) + ';'), $utf8)
+    '화면용 데이터: list.js {0} KB, detail.js {1} KB' -f [math]::Round((Get-Item (Join-Path $root 'data/list.js')).Length / 1KB), [math]::Round((Get-Item (Join-Path $root 'data/detail.js')).Length / 1KB)
+} catch { '화면용 데이터 생성 실패: ' + $_.Exception.Message }
+
 # ---- RSS 내보내기: feed.xml (피드 리더에서 이 사이트를 구독할 수 있게 한다) ----
 try {
     $siteUrl = 'https://suj8050-spec.github.io/ai-it-news/'

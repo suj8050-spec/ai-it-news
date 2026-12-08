@@ -281,7 +281,7 @@
 <div id="toast" role="status" aria-live="polite"></div>
 
 <script src="data/keywords.js"></script>
-<script src="data/articles.js"></script>
+<script src="data/list.js"></script>
 <script>
 (function () {
   const data = window.ARTICLES || { articles: [], updated: null };
@@ -296,15 +296,20 @@
   const AI_GATE = window.KEYWORDS && window.KEYWORDS.AI ? new RegExp(window.KEYWORDS.AI, 'i') : /ai/i;
   const CAT_COLOR = { '모델·연구': '#3b6cf6', '서비스·도구': '#12a594', '크리에이티브': '#d6409f', '산업·정책': '#b8860b', '보안': '#e5484d', '로봇·반도체': '#f76b15' };
   const catColor = c => CAT_COLOR[c] || '#667085';
-  // 분야: 제목(원문·번역)에 키워드가 있으면 그 분야들, 제목에서 하나도 못 찾으면 요약까지 넓혀서 찾는다 (요약 속 지나가는 단어로 엉뚱한 태그가 붙는 것을 줄임)
+  // 분야: 제목(원문·번역)에 키워드가 있으면 그 분야들, 제목에서 하나도 못 찾으면 요약까지 넓혀 가장 구체적인 1개만 붙인다.
+  // 여러 분야에 걸리면 구체적인 분야(보안·크리에이티브·로봇·반도체…)를 앞에 두고 최대 2개까지만 남긴다 (뉴스레터처럼 여러 소식을 묶은 글이 4~5개씩 태그를 달지 않도록).
+  const CAT_PRIORITY = ['보안', '크리에이티브', '로봇·반도체', '산업·정책', '모델·연구', '서비스·도구'];
+  const byPriority = list => list.slice().sort((x, y) => { const i = CAT_PRIORITY.indexOf(x), j = CAT_PRIORITY.indexOf(y); return (i < 0 ? 99 : i) - (j < 0 ? 99 : j); });
   const classify = a => {
     const keys = Object.keys(CATS);
     const head = (a.title || '') + ' ' + (a.title_ko || '');
-    let cats = keys.filter(k => CATS[k].test(head));
-    if (!cats.length) { const full = head + ' ' + (a.summary || '') + ' ' + (a.summary_ko || ''); cats = keys.filter(k => CATS[k].test(full)); }
+    let cats = byPriority(keys.filter(k => CATS[k].test(head))).slice(0, 2);
+    if (!cats.length) {
+      const full = head + ' ' + (a.summary || '') + ' ' + (a.summary_ko || '');
+      cats = byPriority(keys.filter(k => k !== '크리에이티브' && CATS[k].test(full))).slice(0, 1);
+    }
     return cats;
-  };
-  all.forEach(a => {
+  };  all.forEach(a => {
     a.cats = classify(a);
     a.isAI = AI_GATE.test([a.title, a.title_ko, a.summary, a.summary_ko].join(' '));
   });  // '지금 뜨는 키워드' 사전: 회사·모델·주제
@@ -360,6 +365,10 @@
       const a = byLink[link]; if (!a) return;
       marks[link] = { title: a.title, title_ko: a.title_ko, summary: a.summary, summary_ko: a.summary_ko, lsum: a.lsum, lsum_ko: a.lsum_ko,
                       img: a.img, source: a.source, lang: a.lang, date: a.date, link: a.link, cats: a.cats, memo: '', mtags: [] };
+      ensureDetails(() => {   // 북마크는 목록에서 사라져도 읽을 수 있게 상세 요약까지 함께 저장한다
+        const m = marks[link], x = byLink[link];
+        if (m && x) { m.summary = x.summary; m.summary_ko = x.summary_ko; m.lsum = x.lsum; m.lsum_ko = x.lsum_ko; store.set('aiit.marks', marks); }
+      });
     }
     store.set('aiit.marks', marks);
     updateBmCount();
@@ -512,11 +521,12 @@
     const box = $('trend');
     if (state.bm || !all.length) { box.hidden = true; return; }
     const now = Date.now(), r0 = now - 2 * 864e5, b0 = now - 7 * 864e5;
-    const rows = TOPICS.map(([name, rx]) => {
+    const rows = TOPICS.map(([name], i) => {
       let r = 0, b = 0;
       all.forEach(a => {
         if (a.t < b0) return;
-        if (!rx.test([a.title, a.title_ko, a.summary, a.summary_ko].join(' '))) return;
+        if (!a._tp) { const tx = [a.title, a.title_ko, a.summary, a.summary_ko].join(' '); a._tp = TOPICS.map(x => x[1].test(tx)); }   // 기사별 한 번만 계산해 두고 재사용
+        if (!a._tp[i]) return;
         if (a.t >= r0) r++; else b++;
       });
       const base = b / 2.5;
@@ -659,6 +669,23 @@
     return '<ul class="sents">' + out.map(s => '<li>' + esc(s) + '</li>').join('') + '</ul>';
   }
   const FS_LABEL = ['가', '가+', '가++'];
+  // ---- 상세 요약 데이터(detail.js)는 처음 기사를 열 때 한 번만 불러온다 (목록은 가벼운 list.js 만으로 뜬다) ----
+  let detailsState = 0, detailsWait = [];   // 0 아직 / 1 불러오는 중 / 2 완료(실패 포함)
+  function attachDetails() {
+    const D = (window.DETAILS && window.DETAILS.d) || {};
+    all.forEach(a => { const d = D[a.link]; if (d) Object.keys(d).forEach(k => { a[k] = d[k]; }); });
+  }
+  function ensureDetails(cb) {
+    if (detailsState === 2) { cb && cb(); return; }
+    if (cb) detailsWait.push(cb);
+    if (detailsState === 1) return;
+    detailsState = 1;
+    const done = () => { detailsState = 2; attachDetails(); const w = detailsWait; detailsWait = []; w.forEach(f => { try { f(); } catch (e) {} }); };
+    const s = document.createElement('script');
+    s.src = 'data/detail.js?v=' + encodeURIComponent(data.updated || '');
+    s.onload = done; s.onerror = done;
+    document.head.appendChild(s);
+  }
   function showDetail(id) {
     const a = findArticle(id);
     const box = $('detail');
@@ -667,6 +694,7 @@
       return;
     }
     markRead(a.link);
+    if (detailsState !== 2) ensureDetails(() => { if (inDetail && location.hash === '#/a/' + id) showDetail(id); });   // 상세 요약 데이터가 도착하면 다시 그린다
     const ko = a.title_ko && a.title_ko !== a.title;
     const long = ko ? a.lsum_ko : a.lsum;            // 본문에서 뽑은 핵심 문장 (있을 때만)
     const sum = long || (ko ? (a.summary_ko || a.summary) : a.summary);
