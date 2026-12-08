@@ -1,5 +1,10 @@
 ﻿# AI/IT 기사 수집기: feeds.json 의 RSS/Atom 피드를 읽어 data/articles.js 로 저장한다.
 # 실행: powershell -ExecutionPolicy Bypass -File collect.ps1
+# 처음 한꺼번에 채울 때: collect.ps1 -MaxExtract 400 -MaxTranslate 400
+param(
+    [int]$MaxExtract   = 60,    # 실행당 본문 핵심 문장을 뽑을 최대 기사 수
+    [int]$MaxTranslate = 200    # 실행당 번역할 최대 기사 수
+)
 $ErrorActionPreference = 'Continue'
 $root     = $PSScriptRoot
 $feedFile = Join-Path $root 'feeds.json'
@@ -158,8 +163,140 @@ foreach ($a in $merged) {
 if ($pd -gt 0) { $merged = @($merged | Sort-Object { $_.date } -Descending) }
 "발행일 보정: {0} 건 완료, {1} 건 실패" -f $pd, $pdFail
 
-# 영문 기사 한국어 번역 (이미 번역된 기사는 건너뜀, 실행당 최대 $maxTranslate 건)
-$maxTranslate = 200
+# ---- 본문 핵심 문장 추출 요약 (AI·유료 API 없이 단어 빈도로 문장 점수 계산) ----
+$UA = 'Mozilla/5.0 (compatible; ArticleCollector/1.0)'
+$stop = @{}
+'the','and','that','this','with','for','from','have','has','had','was','were','are','will','would','their','they','them','you','your','not','but','can','could','its','also','into','than','then','when','what','which','who','how','why','about','more','most','been','being','over','just','like','some','such','only','other','there','these','those','our','out','all','any','one','new' | ForEach-Object { $stop[$_] = $true }
+
+function Get-PageHtml([string]$url) {
+    $r = $null
+    try { $r = Invoke-WebRequest -Uri $url -UseBasicParsing -TimeoutSec 20 -UserAgent $UA }
+    catch {
+        # PowerShell 5.1 은 307/308 리다이렉트를 따라가지 못하므로 직접 따라간다
+        $resp = $_.Exception.Response
+        $loc = $null
+        if ($resp -and (([int]$resp.StatusCode) -in 307, 308)) { try { $loc = $resp.Headers['Location'] } catch {} }
+        if (-not $loc) { throw }
+        $r = Invoke-WebRequest -Uri ([uri]::new([uri]$url, [string]$loc)).AbsoluteUri -UseBasicParsing -TimeoutSec 20 -UserAgent $UA
+    }
+    $bytes = $r.RawContentStream.ToArray()
+    $enc = $utf8
+    $m = [regex]::Match([string]$r.Headers['Content-Type'], 'charset=([\w\-]+)', 'IgnoreCase')
+    if (-not $m.Success) {
+        $head = [Text.Encoding]::ASCII.GetString($bytes, 0, [Math]::Min(3000, $bytes.Length))
+        $m = [regex]::Match($head, '<meta[^>]+charset=["'']?([\w\-]+)', 'IgnoreCase')
+    }
+    if ($m.Success) { try { $enc = [Text.Encoding]::GetEncoding($m.Groups[1].Value) } catch {} }
+    return $enc.GetString($bytes)
+}
+
+function Get-BodyText([string]$html) {
+    $h = [regex]::Replace($html, '<!--[\s\S]*?-->', ' ')
+    foreach ($t in 'script', 'style', 'noscript', 'svg', 'nav', 'header', 'footer', 'aside', 'form', 'iframe', 'figure', 'button') {
+        $h = [regex]::Replace($h, "<$t\b[\s\S]*?</$t>", ' ', 'IgnoreCase')
+    }
+    $best = $h
+    $arts = [regex]::Matches($h, '<article\b[\s\S]*?</article>', 'IgnoreCase')
+    if ($arts.Count -gt 0) {
+        $best = ($arts | Sort-Object { $_.Length } -Descending | Select-Object -First 1).Value
+    } else {
+        $mm = [regex]::Match($h, '<main\b[\s\S]*?</main>', 'IgnoreCase')
+        if ($mm.Success) { $best = $mm.Value }
+    }
+    $paras = @()
+    foreach ($scope in @($best, $h)) {       # article/main 안에 본문이 없으면 페이지 전체에서 다시 찾는다
+        $paras = @()
+        foreach ($p in [regex]::Matches($scope, '<p\b[^>]*>([\s\S]*?)</p>', 'IgnoreCase')) {
+            $x = [System.Net.WebUtility]::HtmlDecode([regex]::Replace($p.Groups[1].Value, '<[^>]+>', ' '))
+            $x = [regex]::Replace($x, '\s+', ' ').Trim()
+            if ($x.Length -ge 40) { $paras += $x }
+        }
+        if (($paras -join ' ').Length -ge 300) { break }
+    }
+    if (($paras -join ' ').Length -lt 300) {   # <p> 를 안 쓰는 사이트는 줄 단위로 대체
+        $paras = @()
+        $txt = [regex]::Replace($best, '<(br|/div|/li|/h\d)\b[^>]*>', "`n", 'IgnoreCase')
+        $txt = [System.Net.WebUtility]::HtmlDecode([regex]::Replace($txt, '<[^>]+>', ' '))
+        foreach ($line in ($txt -split "`n")) {
+            $x = [regex]::Replace($line, '\s+', ' ').Trim()
+            if ($x.Length -ge 60) { $paras += $x }
+        }
+    }
+    return ($paras -join ' ')
+}
+
+function Get-Tokens([string]$s) {
+    $out = @()
+    foreach ($m in [regex]::Matches($s.ToLower(), '[a-z]{3,}|[가-힣]{2,}')) {
+        $w = $m.Value
+        if ($w -match '^[a-z]') { if ($stop.ContainsKey($w)) { continue } }
+        elseif ($w.Length -gt 2) { $w = $w.Substring(0, 2) }   # 한국어는 앞 2글자로 어근 근사
+        $out += $w
+    }
+    return $out
+}
+
+function Get-KeySentences([string]$title, [string]$text, [int]$maxChars) {
+    $text = [regex]::Replace($text, '\s+', ' ')
+    $text = [regex]::Replace($text, '(\S+\s+)?입력\s*:\s*[\d/\.\- :]+(수정\s*:\s*[\d/\.\- :]+)?', ' ')   # "입력 :2026/12/08 09:18 수정: ..." 제거
+    $sents = [regex]::Split($text, '(?<=[\.\!\?。…”"])\s+(?=[A-Z0-9가-힣“"''\(\[])')
+    $bad = '(subscribe|newsletter|cookie|copyright|all rights reserved|sign up|privacy policy|click here|follow us|무단\s?전재|재배포|구독|저작권|기자\s?=|@[a-z0-9\-]+\.)'
+    $cand = @()
+    foreach ($s in $sents) {
+        $s = $s.Trim()
+        if ($s.Length -ge 35 -and $s.Length -le 320 -and $s -notmatch $bad) { $cand += $s }
+    }
+    if ($cand.Count -eq 0) { return '' }
+    $freq = @{}
+    foreach ($s in $cand) { foreach ($w in (Get-Tokens $s)) { $freq[$w] = 1 + [int]$freq[$w] } }
+    $tt = @{}
+    foreach ($w in (Get-Tokens $title)) { $tt[$w] = $true }
+    $scored = @()
+    for ($i = 0; $i -lt $cand.Count; $i++) {
+        $toks = @(Get-Tokens $cand[$i])
+        if ($toks.Count -eq 0) { continue }
+        $sum = 0.0
+        foreach ($w in $toks) { $f = [double]$freq[$w]; if ($tt.ContainsKey($w)) { $f *= 2 }; $sum += $f }
+        $score = $sum / [Math]::Sqrt($toks.Count)
+        if ($i -lt 3) { $score *= 1.25 }     # 글 앞부분 문장 가산
+        $scored += [pscustomobject]@{ i = $i; score = $score }
+    }
+    $pick = @(); $len = 0
+    foreach ($c in ($scored | Sort-Object score -Descending)) {
+        $s = $cand[$c.i]
+        if ($pick.Count -ge 4 -or ($len + $s.Length) -gt $maxChars) { continue }
+        $pick += $c.i; $len += $s.Length + 1
+    }
+    if ($pick.Count -eq 0) { $pick = @(0) }
+    return (($pick | Sort-Object | ForEach-Object { $cand[$_] }) -join ' ')
+}
+
+$noExtract = @($feeds | Where-Object { $_.noExtract } | ForEach-Object { $_.name })   # 본문 수집을 막는 소스
+$srcFail = @{}
+$ex = 0; $exFail = 0
+foreach ($a in $merged) {
+    if ($a.lsum -or $a.ext -or [int]$a.extTry -ge 2) { continue }
+    if ($noExtract -contains $a.source -or [int]$srcFail[$a.source] -ge 3) { continue }   # 한 소스가 3번 실패하면 이번 실행에서는 그 소스만 건너뜀
+    if ($ex -ge $MaxExtract -or $exFail -ge 60) { break }
+    try {
+        $html = Get-PageHtml $a.link
+        if ($html.Length -gt 1500000) { $html = $html.Substring(0, 1500000) }
+        $body = Get-BodyText $html
+        $ls = ''
+        if ($body.Length -ge 300) { $ls = Get-KeySentences $a.title $body 520 }
+        $a | Add-Member -NotePropertyName ext -NotePropertyValue 1 -Force
+        if ($ls -and $ls.Length -gt 80) { $a | Add-Member -NotePropertyName lsum -NotePropertyValue $ls -Force }
+        $ex++
+        Start-Sleep -Milliseconds 300
+    } catch {
+        $a | Add-Member -NotePropertyName extTry -NotePropertyValue ([int]$a.extTry + 1) -Force
+        $srcFail[$a.source] = 1 + [int]$srcFail[$a.source]
+        $exFail++
+    }
+}
+"본문 요약: {0} 건 처리, {1} 건 실패" -f $ex, $exFail
+
+# 영문 기사 한국어 번역 (이미 번역된 기사는 건너뜀, 실행당 최대 $MaxTranslate 건)
 function Translate-Ko([string]$text) {
     if (-not $text) { return '' }
     $q = [uri]::EscapeDataString($text)
@@ -173,11 +310,13 @@ foreach ($a in $merged) {
     if ($a.lang -ne 'en') { continue }
     $needTitle = -not $a.title_ko
     $needSum = [bool]$a.summary -and -not $a.summary_ko
-    if (-not $needTitle -and -not $needSum) { continue }
-    if ($done -ge $maxTranslate -or $failed -ge 5) { break }
+    $needLsum = [bool]$a.lsum -and -not $a.lsum_ko
+    if (-not $needTitle -and -not $needSum -and -not $needLsum) { continue }
+    if ($done -ge $MaxTranslate -or $failed -ge 5) { break }
     try {
         if ($needTitle) { $a | Add-Member -NotePropertyName title_ko -NotePropertyValue (Translate-Ko $a.title) -Force }
         if ($needSum) { $a | Add-Member -NotePropertyName summary_ko -NotePropertyValue (Translate-Ko $a.summary) -Force }
+        if ($needLsum) { $a | Add-Member -NotePropertyName lsum_ko -NotePropertyValue (Translate-Ko $a.lsum) -Force }
         $done++
         Start-Sleep -Milliseconds 200
     } catch { $failed++ }

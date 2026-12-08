@@ -35,7 +35,8 @@
   .backbtn { margin:16px 0 12px; border:1px solid var(--line); background:var(--card); color:var(--text); border-radius:8px; padding:7px 14px; cursor:pointer; font:inherit; font-size:14px; }
   .dcard { padding:22px 56px 22px 22px; }
   .dcard h2 { margin:8px 0 4px; font-size:21px; line-height:1.4; }
-  .dsum { margin:18px 0 10px; font-size:16px; line-height:1.8; }
+  .lab { margin-top:18px; display:inline-block; padding:1px 9px; border-radius:6px; background:var(--chip); color:var(--accent); font-size:12px; font-weight:600; }
+  .dsum { margin:10px 0 10px; font-size:16px; line-height:1.8; }
   .dsum.none { color:var(--sub); }
   .note { color:var(--sub); font-size:12px; margin-bottom:18px; }
   a.go { display:inline-block; margin-top:8px; padding:10px 20px; background:var(--accent); color:#fff; border-radius:8px; text-decoration:none; font-weight:600; }
@@ -90,7 +91,7 @@
     <div class="chips" id="cats"></div>
     <div class="chips" id="chips"></div>
     <label class="all"><input type="checkbox" id="hideRead"> 읽은 글 숨기기</label>
-    <label class="all"><input type="checkbox" id="showAll"> IT와 무관해 보이는 글(Hacker News·Ars Technica)도 보기</label>
+    <label class="all"><input type="checkbox" id="showAll"> IT와 무관해 보이는 글(Hacker News·Ars Technica·ZDNet Korea)도 보기</label>
   </div>
 </header>
 <main class="wrap">
@@ -119,7 +120,7 @@
     '반도체·HW': /\b(chips?|semiconductors?|gpus?|tpus?|tsmc|intel|amd|qualcomm|arm|hardware|processors?|smartphones?|laptops?|sensors?|lora|iot|quantum|battery|satellites?)\b|반도체|하이닉스|삼성전자|하드웨어|스마트폰|양자|배터리|위성/i,
     '비즈니스': /\b(startups?|funding|raises?|acquisitions?|acquires?|acquired|ipo|valuation|billion|layoffs?|regulation|antitrust|lawsuit|revenue|investors?|deal|merger|merges?|buyout|spacex|tesla)\b|스타트업|투자|인수|상장|규제|소송|매출|기업가치|감원|해고|합병|협상/i
   };
-  const GENERAL = ['Hacker News', 'Ars Technica'];   // 범용 소스: 분야가 하나도 안 맞으면 기본 숨김
+  const GENERAL = ['Hacker News', 'Ars Technica', 'ZDNet Korea'];   // 범용 소스: 분야가 하나도 안 맞으면 기본 숨김
   const classify = a => {
     const text = [a.title, a.summary, a.title_ko, a.summary_ko].join(' ');
     return Object.keys(CATS).filter(k => CATS[k].test(text));
@@ -151,7 +152,7 @@
     if (marks[link]) { delete marks[link]; }
     else {
       const a = byLink[link]; if (!a) return;
-      marks[link] = { title: a.title, title_ko: a.title_ko, summary: a.summary, summary_ko: a.summary_ko,
+      marks[link] = { title: a.title, title_ko: a.title_ko, summary: a.summary, summary_ko: a.summary_ko, lsum: a.lsum, lsum_ko: a.lsum_ko,
                       source: a.source, lang: a.lang, date: a.date, link: a.link, cats: a.cats };
     }
     store.set('aiit.marks', marks);
@@ -324,7 +325,8 @@
     }
     markRead(a.link);
     const ko = a.title_ko && a.title_ko !== a.title;
-    const sum = ko ? (a.summary_ko || a.summary) : a.summary;
+    const long = ko ? a.lsum_ko : a.lsum;            // 본문에서 뽑은 핵심 문장 (있을 때만)
+    const sum = long || (ko ? (a.summary_ko || a.summary) : a.summary);
     const on = !!marks[a.link];
     const same = all.filter(x => x !== a && similar(a, x));
     document.title = (ko ? a.title_ko : a.title) + ' · AI·IT 뉴스 모음';
@@ -336,8 +338,10 @@
           (a.cats || []).map(c => ' <span class="tag">' + esc(c) + '</span>').join('') + '</div>' +
         '<h2>' + esc(ko ? a.title_ko : a.title) + '</h2>' +
         (ko ? '<div class="orig">원문 제목: ' + esc(a.title) + '</div>' : '') +
+        (long ? '<div class="lab">본문 핵심 문장</div>' : '') +
         (sum ? '<p class="dsum">' + esc(sum) + '</p>' : '<p class="dsum none">이 기사는 요약 정보가 제공되지 않습니다. 원문에서 확인해 주세요.</p>') +
-        (ko && a.summary_ko ? '<div class="note">※ 한국어는 자동 번역이라 어색할 수 있습니다.</div>' : '') +
+        (long ? '<div class="note">※ AI가 쓴 요약이 아니라, 기사 본문에서 중요해 보이는 문장을 자동으로 골라 보여드립니다.' + (ko ? ' 한국어는 자동 번역이라 어색할 수 있습니다.' : '') + '</div>'
+              : (ko && a.summary_ko ? '<div class="note">※ 한국어는 자동 번역이라 어색할 수 있습니다.</div>' : '')) +
         '<a class="go" data-link="' + esc(a.link) + '" href="' + esc(safeUrl(a.link)) + '" target="_blank" rel="noopener noreferrer">원문 보기 ↗</a>' +
         (same.length ? '<div class="sameh">같은 이슈를 다룬 기사</div><ul class="samel">' +
           same.map(d => '<li><a data-link="' + esc(d.link) + '" href="#/a/' + hid(d.link) + '">' + esc(d.title_ko || d.title) + '</a> <span>' + esc(d.source) + '</span></li>').join('') + '</ul>' : '') +
