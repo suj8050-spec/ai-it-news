@@ -137,6 +137,24 @@ $cutoff = $now.AddDays(-$keepDays)
 $merged = $merged | Where-Object { [datetime]::Parse($_.date, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::AdjustToUniversal) -gt $cutoff } |
     Sort-Object { $_.date } -Descending | Select-Object -First $maxItems
 
+# 범용 소스(filter: true)는 AI/IT 키워드(data/keywords.js)가 하나도 없는 글을 저장하지 않는다 (이미 저장된 글도 함께 제거)
+$kwText = [IO.File]::ReadAllText((Join-Path $root 'data/keywords.js'), $utf8)
+$kwJson = $kwText -replace '(?m)^\s*//.*$', '' -replace '^\s*window\.KEYWORDS\s*=\s*', '' -replace ';\s*$', ''
+$kwRegex = @()
+foreach ($p in ($kwJson | ConvertFrom-Json).PSObject.Properties) {
+    $kwRegex += [regex]::new([string]$p.Value, 'IgnoreCase, ECMAScript')   # ECMAScript: \b 를 JS 와 같게(영문 단어 기준) 동작시킴
+}
+function Test-Relevant([string]$text) {
+    foreach ($r in $kwRegex) { if ($r.IsMatch($text)) { return $true } }
+    return $false
+}
+$filterSources = @($feeds | Where-Object { $_.filter } | ForEach-Object { $_.name })
+$before = @($merged).Count
+$merged = @($merged | Where-Object {
+    $filterSources -notcontains $_.source -or (Test-Relevant (($_.title, $_.summary, $_.title_ko, $_.summary_ko) -join ' '))
+})
+"관련 없는 글 제외: {0} 건" -f ($before - @($merged).Count)
+
 # 피드에 기사별 날짜가 없는 소스(dateFromPage)는 상세 페이지의 발행일(JSON-LD datePublished)을 읽어 보정
 $pageSources = @($feeds | Where-Object { $_.dateFromPage } | ForEach-Object { $_.name })
 $maxPageDates = 60
