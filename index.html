@@ -158,11 +158,19 @@
 
   /* 넓은 화면(데스크톱): 기사 목록 2열 */
   @media (min-width:980px) {
-    .wrap { max-width:1040px; }
+    .wrap { max-width:1200px; padding:0 28px; }
+    .hero { padding-left:28px; padding-right:28px; margin:0 -28px; }
+    .hcard { flex-basis:272px; }
+    .himg { height:136px; }
+    .harr.prev { left:-18px; } .harr.next { right:-18px; }
     #list { display:grid; grid-template-columns:1fr 1fr; gap:12px; align-items:stretch; }
     #list .day { grid-column:1 / -1; }
     #list article.card { margin-bottom:0; }
     #list .empty { grid-column:1 / -1; }
+  }
+  @media (min-width:1440px) {
+    .wrap { max-width:1400px; }
+    #list { grid-template-columns:1fr 1fr 1fr; }
   }
   .note { color:var(--sub); font-size:12px; margin-bottom:18px; }
   a.go { display:inline-block; margin-top:8px; padding:11px 22px; background:var(--accent); color:#fff; border-radius:10px; text-decoration:none; font-weight:700; }
