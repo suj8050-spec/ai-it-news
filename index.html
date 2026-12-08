@@ -61,6 +61,7 @@
   .chip.cat.on::before { background:#fff; }
   .bmbtn { font-size:14px; padding:6px 12px; }
   .bmbtn.on { background:#f5b301; border-color:#f5b301; color:#222; }
+  label.all[hidden] { display:none; }
   label.all { display:inline-block; margin:6px 14px 0 0; color:var(--sub); font-size:12px; cursor:pointer; }
 
   main { padding:6px 0 56px; }
@@ -252,7 +253,6 @@
 <div class="hide-detail">
   <div class="wrap">
     <div class="chips" id="cats"></div>
-    <div class="chips ty" id="types"></div>
     <div class="chips" id="chips"></div>
     <label class="all"><input type="checkbox" id="hideRead"> 읽은 글 숨기기</label>
     <label class="all" id="newLab" hidden><input type="checkbox" id="newOnly"> <b id="newTxt"></b></label>
@@ -293,7 +293,7 @@
   // 분야 키워드는 data/keywords.js 한 곳에서 관리 (수집기도 같은 파일을 사용)
   const CATS = {};
   Object.keys(window.KEYWORDS || {}).forEach(k => { CATS[k] = new RegExp(window.KEYWORDS[k], 'i'); });
-  const CAT_COLOR = { 'AI': '#3b6cf6', '신기술': '#d6409f', '보안': '#e5484d', '개발': '#12a594', '클라우드': '#8e4ec6', '반도체·HW': '#f76b15', '비즈니스': '#b8860b' };
+  const CAT_COLOR = { 'AI': '#3b6cf6', '신기술': '#d6409f', '보안': '#e5484d', '개발': '#12a594', '클라우드': '#8e4ec6', '반도체·HW': '#f76b15' };
   const catColor = c => CAT_COLOR[c] || '#667085';
   // '신기술': AI 글 중에서 새 모델·제품·연구 공개를 알리는 글 (AI 키워드 + 아래 단어가 제목/요약에 있을 때)
   const NEWTECH = /출시|공개|발표|선보|신모델|새\s?모델|신기술|오픈소스|논문|벤치마크|돌파|혁신|\b(launch(es|ed)?|releas(e|es|ed)|introduc(e|es|ed|ing)|unveil(s|ed|ing)?|announc(e|es|ed|ing)|debut(s|ed)?|open[- ]?source(d)?|open[- ]weights?|breakthrough|benchmark(s)?|state-of-the-art|sota|new model|preview)\b/i;
@@ -309,7 +309,6 @@
     '논문·연구': /논문|연구진|연구팀|벤치마크|\barxiv\b|\b(paper|study|research(ers)?|benchmark|dataset|preprint)\b/i,
     '도구·활용': /활용|사용법|튜토리얼|가이드|워크플로|프롬프트|노코드|\b(how to|tutorial|guide|workflow|prompt(s|ing)?|use cases?|case study|plugin|extension|sdk|open[- ]source)\b/i,
     '규제·정책': /규제|법안|정책|소송|저작권|제재|표준|\b(regulat\w*|lawsuit|sues?|copyright|policy|legislation|ban(s|ned)?|eu ai act|congress|senate)\b/i,
-    '투자·M&A': /투자|인수|펀딩|유치|상장|기업가치|\b(rais(es|ed)|funding|acquir\w+|acquisition|valuation|ipo|invest\w*|series [a-d])\b/i
   };
   const TYPE_NAMES = Object.keys(TYPES);
   all.forEach(a => {
@@ -423,18 +422,6 @@
     catBox.appendChild(b);
   });
 
-  const typeBox = $('types');
-  ['', ...TYPE_NAMES].forEach(t => {
-    const b = document.createElement('button');
-    b.className = 'chip' + (t === '' ? ' on' : '');
-    b.textContent = t || '전체 유형';
-    b.onclick = () => {
-      state.type = t; state.shown = PAGE;
-      typeBox.querySelectorAll('.chip').forEach(x => x.classList.toggle('on', x === b));
-      render();
-    };
-    typeBox.appendChild(b);
-  });
   // ---- 관심 키워드(워치리스트): 제목에 키워드가 있으면 a.watch 에 일치한 키워드를 담는다 ----
   let watch = (store.get('aiit.watch', []) || []).filter(k => typeof k === 'string' && k.trim()).slice(0, 30);
   const watchRxs = () => watch.map(k => ({ kw: k, rx: new RegExp((/^[\x00-\x7F]+$/.test(k) ? '(?:^|[^A-Za-z0-9])' : '') + k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i') }));
