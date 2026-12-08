@@ -4,18 +4,29 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#2f5bea">
+<link rel="icon" href="icons/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
 <title>AI·IT 뉴스 모음</title>
+<script>try{var __t=localStorage.getItem('aiit.theme');if(__t==='light'||__t==='dark')document.documentElement.setAttribute('data-theme',__t);var __f=localStorage.getItem('aiit.fs');if(__f)document.documentElement.setAttribute('data-fs',__f);}catch(e){}</script>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <style>
   :root {
     --bg:#f5f6f8; --card:#fff; --text:#1a2030; --sub:#667085; --line:#e4e7ec; --accent:#2f5bea; --chip:#eef2ff;
     --shadow:0 1px 2px rgba(16,24,40,.05); --shadow-h:0 6px 18px rgba(16,24,40,.10);
+    --dfs:16.5px; color-scheme:light;
   }
+  /* 테마: 기본은 기기 설정을 따르고, 상단 버튼으로 라이트/다크를 직접 고를 수 있다 */
   @media (prefers-color-scheme: dark) {
-    :root { --bg:#11141b; --card:#1a1f2a; --text:#e8ebf2; --sub:#98a2b3; --line:#2a3140; --accent:#7c9cff; --chip:#232b45;
-            --shadow:0 1px 2px rgba(0,0,0,.3); --shadow-h:0 6px 18px rgba(0,0,0,.45); }
+    :root:not([data-theme=light]) { --bg:#11141b; --card:#1a1f2a; --text:#e8ebf2; --sub:#98a2b3; --line:#2a3140; --accent:#7c9cff; --chip:#232b45;
+            --shadow:0 1px 2px rgba(0,0,0,.3); --shadow-h:0 6px 18px rgba(0,0,0,.45); color-scheme:dark; }
   }
+  :root[data-theme=dark] { --bg:#11141b; --card:#1a1f2a; --text:#e8ebf2; --sub:#98a2b3; --line:#2a3140; --accent:#7c9cff; --chip:#232b45;
+            --shadow:0 1px 2px rgba(0,0,0,.3); --shadow-h:0 6px 18px rgba(0,0,0,.45); color-scheme:dark; }
+  :root[data-fs="1"] { --dfs:18.5px; }
+  :root[data-fs="2"] { --dfs:20.5px; }
+  @media (prefers-reduced-motion: reduce) { * { transition:none !important; scroll-behavior:auto !important; } }
   * { box-sizing: border-box; }
   body { margin:0; background:var(--bg); color:var(--text);
          font:15px/1.6 "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, "Segoe UI", "Malgun Gothic", sans-serif;
@@ -72,7 +83,8 @@
   .ht { margin-top:3px; font-weight:700; font-size:14.5px; line-height:1.45; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
 
   /* 기사 카드 */
-  .day { margin:24px 0 8px; font-size:13px; font-weight:700; color:var(--sub); }
+  .day { position:sticky; top:0; z-index:5; margin:18px 0 6px; padding:8px 0 6px; font-size:13px; font-weight:700; color:var(--sub);
+         background:color-mix(in srgb, var(--bg) 94%, transparent); backdrop-filter:blur(6px); }
   article.card { display:flex; gap:14px; background:var(--card); border:1px solid var(--line); border-left:3px solid var(--c, var(--line));
                  border-radius:12px; padding:14px 16px; margin-bottom:10px; box-shadow:var(--shadow); transition:box-shadow .15s, transform .15s; }
   article.card:hover { box-shadow:var(--shadow-h); transform:translateY(-1px); }
@@ -111,8 +123,41 @@
   .dpad { padding:18px 22px 0; }
   .dcard h2 { margin:8px 0 4px; font-size:23px; line-height:1.4; letter-spacing:-0.03em; font-weight:800; }
   .lab { margin-top:18px; display:inline-block; padding:1px 9px; border-radius:6px; background:var(--chip); color:var(--accent); font-size:12px; font-weight:700; }
-  .dsum { margin:10px 0 10px; font-size:16.5px; line-height:1.9; }
+  .dsum { margin:10px 0 10px; font-size:var(--dfs); line-height:1.9; }
   .dsum.none { color:var(--sub); }
+  .sents { list-style:none; margin:12px 0 10px; padding:0; }
+  .sents li { position:relative; margin:0 0 10px; padding:2px 0 2px 16px; font-size:var(--dfs); line-height:1.85; }
+  .sents li::before { content:''; position:absolute; left:0; top:.8em; width:6px; height:6px; border-radius:50%; background:var(--c, var(--accent)); }
+  .dbar { display:flex; align-items:center; gap:8px; }
+  .dbar .backbtn { margin-right:0; }
+  .dbar .sp { flex:1; }
+  .dpad .actions { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin-top:8px; }
+  .dpad .actions a.go { margin-top:0; }
+  button.ghost { padding:10px 16px; border:1px solid var(--line); background:var(--card); color:var(--text); border-radius:10px; cursor:pointer; font-size:14px; font-weight:600; }
+  button.ghost:hover { border-color:var(--accent); color:var(--accent); }
+  #detail { max-width:760px; margin:0 auto; }
+
+  /* 상단 테마 버튼, 검색 아이콘, 맨 위로 버튼, 알림 */
+  .top-r { display:flex; align-items:center; gap:10px; }
+  .themebtn { border:1px solid var(--line); background:var(--card); color:var(--text); border-radius:999px; width:34px; height:34px; font-size:16px; line-height:1; cursor:pointer; }
+  .themebtn:hover { border-color:var(--accent); }
+  input[type=search] { padding-left:34px; background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23667085' stroke-width='2.2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='M21 21l-4.3-4.3'/%3E%3C/svg%3E");
+                       background-repeat:no-repeat; background-position:11px center; }
+  #totop { position:fixed; right:16px; bottom:20px; z-index:20; width:44px; height:44px; border:0; border-radius:50%; background:var(--accent); color:#fff; font-size:20px; cursor:pointer;
+           box-shadow:var(--shadow-h); opacity:0; transform:translateY(12px); pointer-events:none; transition:opacity .2s, transform .2s; }
+  #totop.show { opacity:1; transform:none; pointer-events:auto; }
+  #toast { position:fixed; left:50%; bottom:76px; z-index:30; transform:translate(-50%, 12px); padding:9px 16px; border-radius:999px; background:rgba(20,24,34,.92); color:#fff; font-size:13px;
+           opacity:0; pointer-events:none; transition:opacity .2s, transform .2s; }
+  #toast.show { opacity:1; transform:translate(-50%, 0); }
+
+  /* 넓은 화면(데스크톱): 기사 목록 2열 */
+  @media (min-width:980px) {
+    .wrap { max-width:1040px; }
+    #list { display:grid; grid-template-columns:1fr 1fr; gap:12px; align-items:stretch; }
+    #list .day { grid-column:1 / -1; }
+    #list article.card { margin-bottom:0; }
+    #list .empty { grid-column:1 / -1; }
+  }
   .note { color:var(--sub); font-size:12px; margin-bottom:18px; }
   a.go { display:inline-block; margin-top:8px; padding:11px 22px; background:var(--accent); color:#fff; border-radius:10px; text-decoration:none; font-weight:700; }
   a.go:hover { opacity:.9; }
@@ -137,7 +182,9 @@
 </head>
 <body>
 <div class="hide-detail">
-  <div class="wrap"><div class="top"><h1>AI<span>·</span>IT 뉴스 모음</h1><span class="updated" id="updated"></span></div></div>
+  <div class="wrap"><div class="top"><h1>AI<span>·</span>IT 뉴스 모음</h1>
+    <span class="top-r"><span class="updated" id="updated"></span><button class="themebtn" id="theme" type="button" aria-label="화면 테마 바꾸기"></button></span>
+  </div></div>
 </div>
 <div class="bar hide-detail" id="bar">
   <div class="wrap bar-in">
@@ -171,6 +218,8 @@
   </div>
   <div id="detail" hidden></div>
 </main>
+<button id="totop" type="button" aria-label="맨 위로">↑</button>
+<div id="toast" role="status" aria-live="polite"></div>
 
 <script src="data/keywords.js"></script>
 <script src="data/articles.js"></script>
@@ -430,6 +479,15 @@
     const m = Object.values(marks).find(x => hid(x.link) === id);   // 목록에서 사라진 북마크
     return m ? Object.assign({}, m, { t: new Date(m.date).getTime(), cats: m.cats || [] }) : null;
   }
+  // 요약 문장을 한 줄씩 나눠 보여준다 (lookbehind 정규식은 옛 사파리에서 오류가 나므로 쓰지 않음)
+  function sentsHtml(text) {
+    const parts = String(text).match(/[^.!?。…]+[.!?。…]+["”’')\]]*\s*|[^.!?。…]+$/g) || [text];
+    const out = [];
+    parts.forEach(p => { p = p.trim(); if (!p) return; if (out.length && (p.length < 14 || out[out.length - 1].length < 14)) out[out.length - 1] += ' ' + p; else out.push(p); });
+    if (out.length < 2) return '<p class="dsum">' + esc(text) + '</p>';
+    return '<ul class="sents">' + out.map(s => '<li>' + esc(s) + '</li>').join('') + '</ul>';
+  }
+  const FS_LABEL = ['가', '가+', '가++'];
   function showDetail(id) {
     const a = findArticle(id);
     const box = $('detail');
@@ -445,7 +503,8 @@
     const same = all.filter(x => x !== a && similar(a, x));
     document.title = (ko ? a.title_ko : a.title) + ' · AI·IT 뉴스 모음';
     box.innerHTML =
-      '<button class="backbtn" id="back" type="button">← 목록으로</button>' +
+      '<div class="dbar"><button class="backbtn" id="back" type="button">← 목록으로</button><span class="sp"></span>' +
+        '<button class="backbtn" id="fs" type="button" title="글자 크기 바꾸기">' + FS_LABEL[fsLevel()] + '</button></div>' +
       '<article class="card dcard"' + (colorOf(a) ? ' style="--c:' + colorOf(a) + '"' : '') + '>' +
         (th ? imgTag(th, 'dimg') : '') +
         '<div class="dpad">' +
@@ -454,10 +513,11 @@
         '<h2>' + esc(ko ? a.title_ko : a.title) + '</h2>' +
         (ko ? '<div class="orig">원문 제목: ' + esc(a.title) + '</div>' : '') +
         (long ? '<div class="lab">본문 핵심 문장</div>' : '') +
-        (sum ? '<p class="dsum">' + esc(sum) + '</p>' : '<p class="dsum none">이 기사는 요약 정보가 제공되지 않습니다. 원문에서 확인해 주세요.</p>') +
+        (sum ? sentsHtml(sum) : '<p class="dsum none">이 기사는 요약 정보가 제공되지 않습니다. 원문에서 확인해 주세요.</p>') +
         (long ? '<div class="note">※ AI가 쓴 요약이 아니라, 기사 본문에서 중요해 보이는 문장을 자동으로 골라 보여드립니다.' + (ko ? ' 한국어는 자동 번역이라 어색할 수 있습니다.' : '') + '</div>'
               : (ko && a.summary_ko ? '<div class="note">※ 한국어는 자동 번역이라 어색할 수 있습니다.</div>' : '')) +
-        '<a class="go" data-link="' + esc(a.link) + '" href="' + esc(safeUrl(a.link)) + '" target="_blank" rel="noopener noreferrer">원문 보기 ↗</a>' +
+        '<div class="actions"><a class="go" data-link="' + esc(a.link) + '" href="' + esc(safeUrl(a.link)) + '" target="_blank" rel="noopener noreferrer">원문 보기 ↗</a>' +
+          '<button class="ghost" id="share" type="button">공유 · 링크 복사</button></div>' +
         (same.length ? '<div class="sameh">같은 이슈를 다룬 기사</div><ul class="samel">' +
           same.map(d => '<li><a data-link="' + esc(d.link) + '" href="#/a/' + hid(d.link) + '">' + esc(d.title_ko || d.title) + '</a> <span>' + esc(d.source) + '</span></li>').join('') + '</ul>' : '') +
         '</div>' +
@@ -489,9 +549,49 @@
     setTimeout(() => { if (location.hash === h) location.hash = ''; }, 250);   // 뒤로 가기가 안 먹히는 환경 대비
   };
   window.addEventListener('hashchange', () => { navigated = true; route(); });
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && inDetail) goBack(); });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && inDetail) goBack();
+    const tag = (e.target.tagName || '').toLowerCase();
+    if (e.key === '/' && !inDetail && tag !== 'input' && tag !== 'select' && tag !== 'textarea') { e.preventDefault(); $('q').focus(); }   // '/' 로 검색창 이동
+  });
+
+  // ---- 테마(자동/라이트/다크) · 글자 크기 · 공유 · 알림 ----
+  const lsGet = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+  const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+  const T_NEXT = { auto: 'light', light: 'dark', dark: 'auto' }, T_ICON = { auto: '◐', light: '☀', dark: '☾' }, T_NAME = { auto: '자동', light: '라이트', dark: '다크' };
+  let theme = lsGet('aiit.theme') === 'light' || lsGet('aiit.theme') === 'dark' ? lsGet('aiit.theme') : 'auto';
+  const applyTheme = () => {
+    if (theme === 'auto') document.documentElement.removeAttribute('data-theme'); else document.documentElement.setAttribute('data-theme', theme);
+    $('theme').textContent = T_ICON[theme]; $('theme').title = '화면 테마: ' + T_NAME[theme] + ' (누르면 바뀜)';
+  };
+  $('theme').onclick = () => { theme = T_NEXT[theme]; lsSet('aiit.theme', theme); applyTheme(); };
+  applyTheme();
+  function fsLevel() { const n = Number(document.documentElement.getAttribute('data-fs') || 0); return n >= 0 && n <= 2 ? n : 0; }
+  const toast = msg => { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 1800); };
+  async function copyLink() {
+    const url = location.href;
+    try { await navigator.clipboard.writeText(url); toast('링크를 복사했어요'); }
+    catch (e) {
+      const ta = document.createElement('textarea'); ta.value = url; document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); toast('링크를 복사했어요'); } catch (_) { toast('복사하지 못했어요'); }
+      ta.remove();
+    }
+  }
+  $('totop').onclick = () => window.scrollTo({ top: 0, behavior: 'smooth' });
+
   $('detail').addEventListener('click', e => {
     if (e.target.closest('#back')) { goBack(); return; }
+    if (e.target.closest('#fs')) {
+      const n = (fsLevel() + 1) % 3;
+      document.documentElement.setAttribute('data-fs', n); lsSet('aiit.fs', n);
+      e.target.closest('#fs').textContent = FS_LABEL[n];
+      return;
+    }
+    if (e.target.closest('#share')) {
+      if (navigator.share) navigator.share({ title: document.title, url: location.href }).catch(() => {});
+      else copyLink();
+      return;
+    }
     const star = e.target.closest('.star');
     if (star) {
       toggleMark(star.dataset.link);
@@ -507,6 +607,7 @@
   let lastY = 0;
   window.addEventListener('scroll', () => {
     const y = window.scrollY, bar = $('bar');
+    $('totop').classList.toggle('show', y > 900 && !inDetail);
     if (bar.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') { bar.classList.remove('away'); lastY = y; return; }
     if (y > lastY && y > 160) bar.classList.add('away');
     else if (y < lastY - 4) bar.classList.remove('away');
