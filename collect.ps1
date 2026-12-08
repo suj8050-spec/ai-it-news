@@ -61,7 +61,8 @@ foreach ($f in $feeds) {
         if ($xml.rss) { $items = @($xml.rss.channel.item) }
         elseif ($xml.feed) { $items = @($xml.feed.entry) }
         elseif ($xml.RDF) { $items = @($xml.RDF.item) }
-        $items = $items | Select-Object -First $perFeed
+        $lim = $perFeed; if ($f.limit) { $lim = [int]$f.limit }   # feeds.json 의 "limit": 피드별 최신 N건
+        $items = $items | Select-Object -First $lim
 
         $n = 0
         foreach ($it in $items) {
@@ -134,7 +135,8 @@ foreach ($a in @($existing) + @($collected)) {
     $merged += $a
 }
 $cutoff = $now.AddDays(-$keepDays)
-$merged = $merged | Where-Object { [datetime]::Parse($_.date, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::AdjustToUniversal) -gt $cutoff } |
+$shortKeep = @{}; foreach ($f in $feeds) { if ($f.keepDays) { $shortKeep[$f.name] = $now.AddDays(-[int]$f.keepDays) } }   # 논문처럼 빨리 쌓이는 피드는 더 짧게 보관
+$merged = $merged | Where-Object { $c = $cutoff; if ($shortKeep.ContainsKey($_.source)) { $c = $shortKeep[$_.source] }; [datetime]::Parse($_.date, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::AdjustToUniversal) -gt $c } |
     Sort-Object { $_.date } -Descending | Select-Object -First $maxItems
 
 # 범용 소스(filter: true)는 AI/IT 키워드(data/keywords.js)가 하나도 없는 글을 저장하지 않는다 (이미 저장된 글도 함께 제거)
