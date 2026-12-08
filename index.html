@@ -32,6 +32,9 @@
   .meta { color:var(--sub); font-size:12px; margin-top:4px; }
   .meta b { color:var(--accent); font-weight:600; }
   .sum { margin:6px 0 0; color:var(--sub); font-size:14px; }
+  .chip.cat.on { background:var(--accent); color:#fff; }
+  .tag { display:inline-block; margin-left:4px; padding:0 7px; border-radius:999px; background:var(--chip); color:var(--accent); font-size:11px; }
+  label.all { display:block; padding-bottom:10px; color:var(--sub); font-size:12px; cursor:pointer; }
   .same { margin-top:8px; font-size:13px; }
   .same summary { cursor:pointer; color:var(--accent); }
   .same ul { margin:6px 0 0; padding-left:18px; }
@@ -62,7 +65,9 @@
         <option value="30">최근 30일</option>
       </select>
     </div>
+    <div class="chips" id="cats"></div>
     <div class="chips" id="chips"></div>
+    <label class="all"><input type="checkbox" id="showAll"> IT와 무관해 보이는 글(Hacker News·Ars Technica)도 보기</label>
   </div>
 </header>
 <main class="wrap">
@@ -78,6 +83,24 @@
   const $ = id => document.getElementById(id);
   const state = { source: '', shown: 50 };
   const PAGE = 50;
+
+  // ---- 분야 태그 (키워드 기반) ----
+  const CATS = {
+    'AI': /\b(ai|llm|llms|gpt|chatgpt|openai|anthropic|claude|gemini|deepmind|copilot|agents?|agentic|machine learning|deep learning|neural|diffusion|transformers?|generative|nvidia|mistral|llama|hugging ?face|cohere|perplexity|xai|grok|rag|inference|speech|transcriw*|multimodal|embeddings?|fine-?tunw*|chatbot|robot(s|ics)?)\b|인공지능|생성형|에이전트|머신러닝|딥러닝|언어\s?모델|챗봇|오픈ai|앤트로픽|엔비디아|로봇/i,
+    '보안': /\b(security|vulnerabilit\w*|exploit\w*|malware|ransomware|breach\w*|cve-\d+|zero-day|phishing|encryption|cyber\w*|crypto\w*|elliptic|authentication|privacy|hack\w*|backdoor|botnet|firewall|spyware)\b|보안|취약점|해킹|랜섬웨어|악성코드|유출|암호|타원\s?곡선|사이버|개인정보|인증/i,
+    '개발': /\b(developers?|programming|open[- ]source|github|rust|python|javascript|typescript|golang|api|sdk|framework|compiler|linux|kernel|software|coding|vibe ?cod\w*|devtools?|database|sql|browser|android|ios|librar(y|ies)|ui|ux|web|app|apps|plugin|extension|cli|terminal|git|npm|wasm)\b|개발|라이브러리|웹|앱|오픈소스|프로그래밍|코딩|바이브코딩|소프트웨어|프레임워크/i,
+    '클라우드': /\b(cloud|aws|azure|gcp|kubernetes|docker|data ?centers?|serverless|devops|infrastructure|cdn|saas)\b|클라우드|데이터\s?센터|인프라/i,
+    '반도체·HW': /\b(chips?|semiconductors?|gpus?|tpus?|tsmc|intel|amd|qualcomm|arm|hardware|processors?|smartphones?|laptops?|sensors?|lora|iot|quantum|battery|satellites?)\b|반도체|하이닉스|삼성전자|하드웨어|스마트폰|양자|배터리|위성/i,
+    '비즈니스': /\b(startups?|funding|raises?|acquisitions?|acquires?|acquired|ipo|valuation|billion|layoffs?|regulation|antitrust|lawsuit|revenue|investors?|deal|merger|merges?|buyout|spacex|tesla)\b|스타트업|투자|인수|상장|규제|소송|매출|기업가치|감원|해고|합병|협상/i
+  };
+  const GENERAL = ['Hacker News', 'Ars Technica'];   // 범용 소스: 분야가 하나도 안 맞으면 기본 숨김
+  const classify = a => {
+    const text = [a.title, a.summary, a.title_ko, a.summary_ko].join(' ');
+    return Object.keys(CATS).filter(k => CATS[k].test(text));
+  };
+  all.forEach(a => { a.cats = classify(a); });
+  state.cat = '';
+  state.showAll = false;
 
   if (data.updated) {
     $('updated').textContent = '업데이트 ' + new Date(data.updated).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short' });
@@ -98,6 +121,21 @@
     chips.appendChild(b);
   });
 
+  // 분야 칩
+  const catBox = $('cats');
+  ['', ...Object.keys(CATS)].forEach(c => {
+    const b = document.createElement('button');
+    b.className = 'chip cat' + (c === '' ? ' on' : '');
+    b.textContent = c || '전체 분야';
+    b.onclick = () => {
+      state.cat = c; state.shown = PAGE;
+      catBox.querySelectorAll('.chip').forEach(x => x.classList.toggle('on', x === b));
+      render();
+    };
+    catBox.appendChild(b);
+  });
+  $('showAll').addEventListener('change', e => { state.showAll = e.target.checked; state.shown = PAGE; render(); });
+
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
   const safeUrl = u => /^https?:\/\//i.test(u) ? u : '#';
   const dayLabel = t => {
@@ -116,6 +154,8 @@
       a.t >= since &&
       (!lang || a.lang === lang) &&
       (!state.source || a.source === state.source) &&
+      (!state.cat || a.cats.includes(state.cat)) &&
+      (state.showAll || !GENERAL.includes(a.source) || a.cats.length > 0) &&
       (!q || [a.title, a.summary, a.title_ko, a.summary_ko].join(' ').toLowerCase().includes(q))
     );
   }
@@ -163,7 +203,8 @@
       if (day !== lastDay) { html += '<div class="day">' + esc(day) + '</div>'; lastDay = day; }
       const ko = a.title_ko && a.title_ko !== a.title;
       html += '<article><a class="t" href="' + esc(safeUrl(a.link)) + '" target="_blank" rel="noopener noreferrer">' + esc(ko ? a.title_ko : a.title) + '</a>' +
-        '<div class="meta"><b>' + esc(a.source) + '</b> · ' + timeLabel(a.t) + '</div>' +
+        '<div class="meta"><b>' + esc(a.source) + '</b> · ' + timeLabel(a.t) +
+          a.cats.map(c => ' <span class="tag">' + esc(c) + '</span>').join('') + '</div>' +
         ((ko ? a.summary_ko : a.summary) ? '<p class="sum">' + esc(ko ? a.summary_ko : a.summary) + '</p>' : '') +
         (ko ? '<div class="orig">원문: ' + esc(a.title) + '</div>' : '') +
         (a.dups ? '<details class="same"><summary>같은 이슈 ' + a.dups.length + '건 더 보기</summary><ul>' +
