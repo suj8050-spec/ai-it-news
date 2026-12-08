@@ -46,6 +46,7 @@ $feeds = Get-Content $feedFile -Raw -Encoding UTF8 | ConvertFrom-Json
 $now = (Get-Date).ToUniversalTime()
 $collected = @()
 $report = @()
+$okNames = @{}; $failMsg = @{}   # 수집 상태 기록용 (매체 이름 기준: 같은 이름의 피드 중 하나라도 성공하면 정상)
 
 foreach ($f in $feeds) {
     try {
@@ -101,19 +102,23 @@ foreach ($f in $feeds) {
             $n++
         }
         $report += "OK    {0,-16} {1} 건" -f $f.name, $n
+        $okNames[$f.name] = $true
     }
     catch {
         $report += "FAIL  {0,-16} {1}" -f $f.name, $_.Exception.Message.Split("`n")[0]
+        $failMsg[$f.name] = $_.Exception.Message.Split("`n")[0]
     }
 }
 
 # 기존 데이터와 병합 (링크 기준 중복 제거)
-$existing = @()
+$existing = @(); $prevHealth = @{}
 if (Test-Path $outFile) {
     try {
         $raw = [IO.File]::ReadAllText($outFile, $utf8)
         $json = $raw -replace '^\s*window\.ARTICLES\s*=\s*', '' -replace ';\s*$', ''
-        $existing = @(($json | ConvertFrom-Json).articles)
+        $prevObj = $json | ConvertFrom-Json
+        $existing = @($prevObj.articles)
+        foreach ($h in @($prevObj.health)) { if ($h.name) { $prevHealth[$h.name] = $h } }
     } catch { $existing = @() }
 }
 $seen = @{}
@@ -376,7 +381,20 @@ foreach ($a in $merged) {
 }
 "번역: {0} 건 완료, {1} 건 실패" -f $done, $failed
 
-$payload = [ordered]@{ updated = $now.ToString('yyyy-MM-ddTHH:mm:ssZ'); articles = @($merged) }
+# ---- 수집 상태: 매체별 마지막 성공 시각 / 연속 실패 횟수 / 마지막 기사 시각 (화면 하단 '수집 상태'에 표시) ----
+$health = @()
+foreach ($n in @($feeds | ForEach-Object { $_.name } | Select-Object -Unique)) {
+    $p = $prevHealth[$n]
+    $lastOk = if ($p) { [string]$p.lastOk } else { '' }
+    $fails = if ($p) { [int]$p.fails } else { 0 }
+    $err = ''
+    if ($okNames.ContainsKey($n)) { $lastOk = $now.ToString('yyyy-MM-ddTHH:mm:ssZ'); $fails = 0 }
+    else { $fails++; $err = [string]$failMsg[$n]; $report += "WARN  {0,-16} 연속 {1}회 수집 실패" -f $n, $fails }
+    $lastArt = @($merged | Where-Object { $_.source -eq $n } | ForEach-Object { $_.date } | Sort-Object -Descending | Select-Object -First 1)[0]
+    if (-not $lastArt -and $p) { $lastArt = [string]$p.lastArticle }
+    $health += [ordered]@{ name = $n; lastOk = $lastOk; fails = $fails; lastArticle = [string]$lastArt; error = $err }
+}
+$payload = [ordered]@{ updated = $now.ToString('yyyy-MM-ddTHH:mm:ssZ'); articles = @($merged); health = @($health) }
 $js = 'window.ARTICLES = ' + ($payload | ConvertTo-Json -Depth 5 -Compress) + ';'
 [IO.File]::WriteAllText($outFile, $js, $utf8)
 

@@ -94,6 +94,18 @@
   .mtags { color:var(--accent); font-size:12px; margin-top:4px; }
   .memobox { margin:18px 0 4px; padding:12px; border:1px dashed var(--line); border-radius:10px; }
   .memobox[hidden] { display:none; }
+  .linkbtn { border:0; background:none; color:var(--accent); font-size:12px; cursor:pointer; padding:0; margin-top:6px; }
+  .watchbox { margin:8px 0 0; display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
+  .watchbox[hidden] { display:none; }
+  .watchbox input { flex:1 1 220px; min-width:0; padding:7px 10px; border:1px solid var(--line); border-radius:8px; background:var(--card); color:var(--text); font:inherit; font-size:14px; }
+  .watchbox button { border:1px solid var(--accent); background:var(--accent); color:#fff; border-radius:8px; padding:6px 14px; font-size:13px; cursor:pointer; }
+  .watchbox .hint { flex-basis:100%; color:var(--sub); font-size:12px; }
+  .watchb { background:#fff3d6; color:#8a5a00; font-size:11px; font-weight:700; padding:0 7px; border-radius:999px; border:1px solid #f0c36d; }
+  .health { margin:28px 0 8px; font-size:12px; color:var(--sub); }
+  .health summary { cursor:pointer; }
+  .health .bad { color:#e5484d; font-weight:700; }
+  .health .warn { color:#b8860b; font-weight:700; }
+  .health ul { margin:6px 0 0; padding-left:18px; }
   .memobox .lab { margin-top:0; }
   .memobox textarea, .memobox input { width:100%; margin-top:6px; padding:8px 10px; border:1px solid var(--line); border-radius:8px; background:var(--card); color:var(--text); font:inherit; font-size:14px; }
   .memobox textarea { min-height:64px; resize:vertical; }
@@ -244,6 +256,13 @@
     <div class="chips" id="chips"></div>
     <label class="all"><input type="checkbox" id="hideRead"> 읽은 글 숨기기</label>
     <label class="all" id="newLab" hidden><input type="checkbox" id="newOnly"> <b id="newTxt"></b></label>
+    <label class="all" id="watchLab" hidden><input type="checkbox" id="watchOnly"> <b id="watchTxt"></b></label>
+    <button type="button" class="linkbtn" id="watchEdit">♥ 관심 키워드 설정</button>
+    <div class="watchbox" id="watchBox" hidden>
+      <input id="watchIn" type="text" placeholder="쉼표로 구분 예: Claude, Sora, 에이전트" maxlength="300">
+      <button type="button" id="watchSave">저장</button>
+      <span class="hint">제목에 이 키워드가 있는 글에 ♥ 배지가 붙고, "관심 글만 보기"로 모아볼 수 있어요. 이 브라우저에만 저장됩니다.</span>
+    </div>
   </div>
 </div>
 <main class="wrap">
@@ -253,6 +272,8 @@
     <div id="bmtools" class="bmtools" hidden></div>
     <div id="list"></div>
     <button class="more" id="more" hidden>더 보기</button>
+    <div id="health" class="health" hidden></div>
+    <input type="file" id="bmfile" accept="application/json,.json" hidden>
   </div>
   <div id="detail" hidden></div>
 </main>
@@ -266,7 +287,7 @@
   const data = window.ARTICLES || { articles: [], updated: null };
   const all = data.articles.map(a => Object.assign({}, a, { t: new Date(a.date).getTime() }));
   const $ = id => document.getElementById(id);
-  const state = { source: '', shown: 50, cat: '', hideRead: false, bm: false, type: '', kw: '', newOnly: false, btag: '' };
+  const state = { source: '', shown: 50, cat: '', hideRead: false, bm: false, type: '', kw: '', newOnly: false, btag: '', watchOnly: false };
   const PAGE = 50;
 
   // 분야 키워드는 data/keywords.js 한 곳에서 관리 (수집기도 같은 파일을 사용)
@@ -414,6 +435,17 @@
     };
     typeBox.appendChild(b);
   });
+  // ---- 관심 키워드(워치리스트): 제목에 키워드가 있으면 a.watch 에 일치한 키워드를 담는다 ----
+  let watch = (store.get('aiit.watch', []) || []).filter(k => typeof k === 'string' && k.trim()).slice(0, 30);
+  const watchRxs = () => watch.map(k => ({ kw: k, rx: new RegExp((/^[\x00-\x7F]+$/.test(k) ? '(?:^|[^A-Za-z0-9])' : '') + k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i') }));
+  function applyWatch() {
+    const rxs = watchRxs();
+    all.forEach(a => {
+      const t = (a.title || '') + ' ' + (a.title_ko || '');
+      a.watch = rxs.filter(x => x.rx.test(t)).map(x => x.kw);
+    });
+  }
+  applyWatch();
   let prevVisit = 0;   // 직전 방문 시각 (아래 '새 글' 계산에서 채운다)
   const isNew = a => prevVisit > 0 && a.t > prevVisit && !read.has(a.link);
 
@@ -442,6 +474,7 @@
     return all.filter(a =>
       a.t >= since &&
       (!state.newOnly || isNew(a)) &&
+      (!state.watchOnly || a.watch.length) &&
       (!lang || a.lang === lang) &&
       (!state.source || a.source === state.source) &&
       (!state.cat || a.cats.includes(state.cat)) &&
@@ -489,7 +522,7 @@
     leads.forEach(a => {
       const srcs = new Set([a.source].concat((a.dups || []).map(d => d.source)));
       a.nsrc = srcs.size;
-      a.score = srcs.size * 10 + (a.cats.includes('AI') ? 8 : 0) + (a.cats.includes('신기술') ? 6 : 0) + (thumbOf(a) ? 3 : 0) + (a.lsum ? 1 : 0) - (Date.now() - a.t) / 36e5 / 12;
+      a.score = srcs.size * 10 + (a.watch.length ? 12 : 0) + (a.cats.includes('AI') ? 8 : 0) + (a.cats.includes('신기술') ? 6 : 0) + (thumbOf(a) ? 3 : 0) + (a.lsum ? 1 : 0) - (Date.now() - a.t) / 36e5 / 12;
     });
     const sorted = leads.sort((x, y) => y.score - x.score);
     const ai = sorted.filter(a => a.cats.includes('AI'));                   // AI 기사가 충분하면 AI 기사만 보여준다
@@ -520,7 +553,7 @@
   }
   function renderHero() {
     const box = $('hero');
-    const plain = !state.bm && !state.source && !state.cat && !state.type && !state.kw && !state.newOnly && !$('q').value.trim() && !$('lang').value;
+    const plain = !state.bm && !state.source && !state.cat && !state.type && !state.kw && !state.newOnly && !state.watchOnly && !$('q').value.trim() && !$('lang').value;
     const items = plain ? heroItems() : [];
     lastHero = items;
     if (items.length < 3) { box.innerHTML = ''; return; }
@@ -551,7 +584,7 @@
     return '<article class="card' + (read.has(a.link) ? ' read' : '') + '"' + (colorOf(a) ? ' style="--c:' + colorOf(a) + '"' : '') + '>' +
       '<div class="cb">' +
         '<a class="t" data-link="' + esc(a.link) + '" href="#/a/' + hid(a.link) + '">' + esc(ko ? a.title_ko : a.title) + '</a>' +
-        '<div class="meta">' + (isNew(a) ? '<span class="newb">NEW</span>' : '') + '<b>' + esc(a.source) + '</b><span>' + timeLabel(a.t) + ' · ' + ago(a.t) + '</span>' + tagsOf(a, true) +
+        '<div class="meta">' + (isNew(a) ? '<span class="newb">NEW</span>' : '') + (a.watch && a.watch.length ? '<span class="watchb" title="관심 키워드">♥ ' + esc(a.watch.join(', ')) + '</span>' : '') + '<b>' + esc(a.source) + '</b><span>' + timeLabel(a.t) + ' · ' + ago(a.t) + '</span>' + tagsOf(a, true) +
           '<button class="star' + (on ? ' on' : '') + '" type="button" data-link="' + esc(a.link) + '" aria-label="북마크" title="북마크">' + (on ? '★' : '☆') + '</button></div>' +
         (sum ? '<p class="sum">' + esc(sum) + '</p>' : '') +
         (state.bm && a.memo ? '<div class="memo">📝 ' + esc(a.memo) + '</div>' : '') +
@@ -574,7 +607,9 @@
     if (state.btag && !tags.includes(state.btag)) state.btag = '';
     box.innerHTML = (tags.length ? '<button type="button" class="chip' + (state.btag ? '' : ' on') + '" data-btag="">모든 태그</button>' +
       tags.map(t => '<button type="button" class="chip' + (state.btag === t ? ' on' : '') + '" data-btag="' + esc(t) + '">#' + esc(t) + '</button>').join('') : '') +
-      '<button type="button" class="act" id="bmcopy"' + (items.length ? '' : ' disabled') + '>마크다운으로 복사 (' + items.length + ')</button>';
+      '<button type="button" class="act" id="bmcopy"' + (items.length ? '' : ' disabled') + '>마크다운으로 복사 (' + items.length + ')</button>' +
+      '<button type="button" class="act" id="bmexport" title="북마크·메모·관심 키워드를 파일로 저장">백업 저장</button>' +
+      '<button type="button" class="act" id="bmimport" title="저장해 둔 백업 파일에서 북마크를 불러옵니다">백업 불러오기</button>';
   }
   function render() {
     renderHero();
@@ -584,6 +619,9 @@
     const nn = all.filter(isNew).length;
     $('newLab').hidden = !(prevVisit > 0 && (nn > 0 || state.newOnly));
     $('newTxt').textContent = '새 글만 보기 · 마지막 방문 이후 ' + nn + '건';
+    const wn = all.filter(a => a.watch.length && a.t >= Date.now() - 7 * 864e5).length;
+    $('watchLab').hidden = !(watch.length && (wn > 0 || state.watchOnly));
+    $('watchTxt').textContent = '♥ 관심 글만 보기 · 최근 7일 ' + wn + '건';
     const list = $('list');
     if (!items.length) {
       list.innerHTML = '<div class="empty">' + (state.bm ? '북마크한 기사가 없습니다. 기사의 ☆ 를 눌러 보관하세요.' : '조건에 맞는 기사가 없습니다.') + '</div>';
@@ -711,7 +749,7 @@
   window.addEventListener('hashchange', () => { navigated = true; route(); });
   const goHome = () => {   // 제목을 누르면 홈: 상세 닫기 + 검색·분야·출처 필터 초기화 + 맨 위로
     $('q').value = ''; savedY = 0;
-    state.kw = ''; state.newOnly = false; $('newOnly').checked = false; state.btag = '';
+    state.kw = ''; state.newOnly = false; $('newOnly').checked = false; state.btag = ''; state.watchOnly = false; $('watchOnly').checked = false;
     if (state.bm) { state.bm = false; $('bm').classList.remove('on'); }
     const c0 = document.querySelector('#cats .chip'), s0 = document.querySelector('#chips .chip'), t0 = document.querySelector('#types .chip');
     if (c0 && !c0.classList.contains('on')) c0.click();
@@ -760,7 +798,86 @@
     const t = e.target.closest('[data-btag]');
     if (t) { state.btag = t.dataset.btag; state.shown = PAGE; render(); return; }
     if (e.target.closest('#bmcopy')) copyText(bmMarkdown(bmList()), '북마크 ' + bmList().length + '건을 마크다운으로 복사했어요');
+    if (e.target.closest('#bmexport')) exportBackup();
+    if (e.target.closest('#bmimport')) $('bmfile').click();
   });
+
+  // ---- 백업 저장 / 불러오기 (북마크·메모·태그·관심 키워드를 JSON 파일로) ----
+  function exportBackup() {
+    const n = Object.keys(marks).length;
+    const blob = new Blob([JSON.stringify({ app: 'aiit-news', version: 1, exported: new Date().toISOString(), marks, watch }, null, 1)], { type: 'application/json' });
+    const a = document.createElement('a'), d = new Date();
+    a.href = URL.createObjectURL(blob);
+    a.download = 'aiit-backup-' + d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0') + '.json';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    toast('북마크 ' + n + '건을 파일로 저장했어요');
+  }
+  const cleanStr = (v, n) => (typeof v === 'string' ? v.slice(0, n || 2000) : '');
+  function importBackup(text) {
+    let obj; try { obj = JSON.parse(text); } catch (e) { toast('올바른 백업 파일이 아니에요'); return; }
+    if (!obj || obj.app !== 'aiit-news' || !obj.marks || typeof obj.marks !== 'object') { toast('이 사이트의 백업 파일이 아니에요'); return; }
+    let added = 0, merged = 0;
+    Object.keys(obj.marks).slice(0, 3000).forEach(link => {
+      const m = obj.marks[link];
+      if (!m || typeof m !== 'object' || !/^https?:\/\//i.test(link) || isNaN(new Date(m.date).getTime())) return;
+      const tags = Array.isArray(m.mtags) ? m.mtags.map(x => cleanStr(x, 40).trim()).filter(Boolean).slice(0, 10) : [];
+      const cur = marks[link];
+      if (cur) {
+        if (!cur.memo && m.memo) cur.memo = cleanStr(m.memo, 1000);
+        cur.mtags = [...new Set([...(cur.mtags || []), ...tags])].slice(0, 10);
+        merged++;
+      } else {
+        marks[link] = {
+          title: cleanStr(m.title, 300), title_ko: cleanStr(m.title_ko, 300), summary: cleanStr(m.summary, 700), summary_ko: cleanStr(m.summary_ko, 700),
+          lsum: cleanStr(m.lsum, 1500), lsum_ko: cleanStr(m.lsum_ko, 1500), img: /^https?:\/\//i.test(m.img || '') ? cleanStr(m.img, 500) : '',
+          source: cleanStr(m.source, 60), lang: m.lang === 'ko' ? 'ko' : 'en', date: new Date(m.date).toISOString(), link,
+          cats: Array.isArray(m.cats) ? m.cats.map(x => cleanStr(x, 20)).slice(0, 8) : [], types: Array.isArray(m.types) ? m.types.map(x => cleanStr(x, 20)).slice(0, 8) : [],
+          memo: cleanStr(m.memo, 1000), mtags: tags
+        };
+        added++;
+      }
+    });
+    if (Array.isArray(obj.watch)) { watch = [...new Set([...watch, ...obj.watch.filter(k => typeof k === 'string' && k.trim()).map(k => k.trim().slice(0, 40))])].slice(0, 30); store.set('aiit.watch', watch); applyWatch(); }
+    store.set('aiit.marks', marks); updateBmCount(); render();
+    toast('불러오기 완료: 새로 ' + added + '건, 합친 것 ' + merged + '건');
+  }
+  $('bmfile').addEventListener('change', e => {
+    const f = e.target.files && e.target.files[0]; e.target.value = '';
+    if (!f) return;
+    if (f.size > 5 * 1024 * 1024) { toast('파일이 너무 커요 (5MB 이하)'); return; }
+    const r = new FileReader(); r.onload = () => importBackup(String(r.result)); r.readAsText(f);
+  });
+
+  // ---- 관심 키워드 설정 ----
+  $('watchEdit').onclick = () => { const b = $('watchBox'); b.hidden = !b.hidden; if (!b.hidden) { $('watchIn').value = watch.join(', '); $('watchIn').focus(); } };
+  const saveWatch = () => {
+    watch = [...new Set($('watchIn').value.split(/[,，]/).map(s => s.trim().slice(0, 40)).filter(Boolean))].slice(0, 30);
+    store.set('aiit.watch', watch); applyWatch();
+    if (!watch.length) { state.watchOnly = false; $('watchOnly').checked = false; }
+    $('watchBox').hidden = true; state.shown = PAGE; render();
+    toast(watch.length ? '관심 키워드 ' + watch.length + '개를 저장했어요' : '관심 키워드를 모두 지웠어요');
+  };
+  $('watchSave').onclick = saveWatch;
+  $('watchIn').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); saveWatch(); } });
+  $('watchOnly').addEventListener('change', e => { state.watchOnly = e.target.checked; state.shown = PAGE; render(); });
+
+  // ---- 수집 상태: 끊긴 출처가 있으면 알려준다 ----
+  (function renderHealth() {
+    const box = $('health'), hs = data.health;
+    if (!Array.isArray(hs) || !hs.length) return;
+    const now = Date.now(), bad = [], stale = [];
+    hs.forEach(h => {
+      const lastOk = h.lastOk ? new Date(h.lastOk).getTime() : 0, lastArt = h.lastArticle ? new Date(h.lastArticle).getTime() : 0;
+      if (h.fails >= 2 || (lastOk && now - lastOk > 12 * 36e5)) bad.push(h.name + ' · 수집 실패 ' + (h.fails >= 2 ? '연속 ' + h.fails + '회' : '12시간 이상') + (h.error ? ' (' + h.error.slice(0, 60) + ')' : ''));
+      else if (lastArt && now - lastArt > 14 * 864e5) stale.push(h.name + ' · 새 글 없음 ' + Math.floor((now - lastArt) / 864e5) + '일');
+    });
+    box.hidden = false;
+    const ok = hs.length - bad.length - stale.length;
+    box.innerHTML = '<details' + (bad.length ? ' open' : '') + '><summary>수집 상태 · 정상 ' + ok + '곳' +
+      (bad.length ? ' · <span class="bad">점검 필요 ' + bad.length + '곳</span>' : '') + (stale.length ? ' · <span class="warn">새 글 없음 ' + stale.length + '곳</span>' : '') + '</summary>' +
+      ((bad.length || stale.length) ? '<ul>' + bad.map(x => '<li class="bad">' + esc(x) + '</li>').concat(stale.map(x => '<li class="warn">' + esc(x) + '</li>')).join('') + '</ul>' : '<div>모든 출처가 정상적으로 수집되고 있어요.</div>') + '</details>';
+  })();
   $('hero').addEventListener('click', e => {
     if (!e.target.closest('.bcopy')) return;
     const d = new Date().toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' });
