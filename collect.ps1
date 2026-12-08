@@ -90,7 +90,7 @@ foreach ($f in $feeds) {
                 source  = $f.name
                 lang    = $f.lang
                 date    = $dt.ToString('yyyy-MM-ddTHH:mm:ssZ')
-                summary = Clean-Text $sumRaw 220
+                summary = Clean-Text $sumRaw 600
             }
             $n++
         }
@@ -113,11 +113,19 @@ if (Test-Path $outFile) {
 $seen = @{}
 $merged = @()
 # 기존 기사를 먼저 넣어, 날짜 없는 피드도 '처음 수집한 시각'이 유지되게 한다
+$freshSum = @{}
+foreach ($c in $collected) { $freshSum[$c.link.TrimEnd('/')] = $c.summary }
 foreach ($a in @($existing) + @($collected)) {
     if (-not $a -or -not $a.link) { continue }
     $key = $a.link.TrimEnd('/')
     if ($seen.ContainsKey($key)) { continue }
     $seen[$key] = $true
+    # 예전에 짧게(220자) 저장된 요약은 이번에 더 길게 받은 요약으로 교체 (번역본은 다시 만들도록 삭제)
+    $fs = $freshSum[$key]
+    if ($fs -and $fs.Length -gt ([string]$a.summary).Length + 30) {
+        $a.summary = $fs
+        if ($a.PSObject.Properties['summary_ko']) { $a.PSObject.Properties.Remove('summary_ko') }
+    }
     $merged += $a
 }
 $cutoff = $now.AddDays(-$keepDays)
@@ -162,13 +170,14 @@ function Translate-Ko([string]$text) {
 }
 $done = 0; $failed = 0
 foreach ($a in $merged) {
-    if ($a.lang -ne 'en' -or $a.title_ko) { continue }
+    if ($a.lang -ne 'en') { continue }
+    $needTitle = -not $a.title_ko
+    $needSum = [bool]$a.summary -and -not $a.summary_ko
+    if (-not $needTitle -and -not $needSum) { continue }
     if ($done -ge $maxTranslate -or $failed -ge 5) { break }
     try {
-        $tk = Translate-Ko $a.title
-        $sk = Translate-Ko $a.summary
-        $a | Add-Member -NotePropertyName title_ko -NotePropertyValue $tk -Force
-        $a | Add-Member -NotePropertyName summary_ko -NotePropertyValue $sk -Force
+        if ($needTitle) { $a | Add-Member -NotePropertyName title_ko -NotePropertyValue (Translate-Ko $a.title) -Force }
+        if ($needSum) { $a | Add-Member -NotePropertyName summary_ko -NotePropertyValue (Translate-Ko $a.summary) -Force }
         $done++
         Start-Sleep -Milliseconds 200
     } catch { $failed++ }

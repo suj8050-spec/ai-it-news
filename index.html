@@ -31,7 +31,21 @@
   article a.t:visited { color:var(--sub); }
   .meta { color:var(--sub); font-size:12px; margin-top:4px; }
   .meta b { color:var(--accent); font-weight:600; }
-  .sum { margin:6px 0 0; color:var(--sub); font-size:14px; }
+  .sum { margin:6px 0 0; color:var(--sub); font-size:14px; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
+  .backbtn { margin:16px 0 12px; border:1px solid var(--line); background:var(--card); color:var(--text); border-radius:8px; padding:7px 14px; cursor:pointer; font:inherit; font-size:14px; }
+  .dcard { padding:22px 56px 22px 22px; }
+  .dcard h2 { margin:8px 0 4px; font-size:21px; line-height:1.4; }
+  .dsum { margin:18px 0 10px; font-size:16px; line-height:1.8; }
+  .dsum.none { color:var(--sub); }
+  .note { color:var(--sub); font-size:12px; margin-bottom:18px; }
+  a.go { display:inline-block; margin-top:8px; padding:10px 20px; background:var(--accent); color:#fff; border-radius:8px; text-decoration:none; font-weight:600; }
+  a.go:hover { opacity:.9; }
+  .sameh { margin:26px 0 6px; font-size:13px; font-weight:600; color:var(--sub); }
+  .samel { margin:0; padding-left:18px; font-size:14px; }
+  .samel li { margin:4px 0; }
+  .samel a { color:var(--text); text-decoration:none; }
+  .samel a:hover { color:var(--accent); }
+  .samel li span { color:var(--sub); font-size:12px; }
   .chip.cat.on { background:var(--accent); color:#fff; }
   .tag { display:inline-block; margin-left:4px; padding:0 7px; border-radius:999px; background:var(--chip); color:var(--accent); font-size:11px; }
   label.all { display:inline-block; margin-right:14px; padding-bottom:10px; color:var(--sub); font-size:12px; cursor:pointer; }
@@ -80,8 +94,11 @@
   </div>
 </header>
 <main class="wrap">
-  <div id="list"></div>
-  <button class="more" id="more" hidden>더 보기</button>
+  <div id="listView">
+    <div id="list"></div>
+    <button class="more" id="more" hidden>더 보기</button>
+  </div>
+  <div id="detail" hidden></div>
 </main>
 
 <script src="data/articles.js"></script>
@@ -121,7 +138,9 @@
   const read = new Set(store.get('aiit.read', []));
   let marks = store.get('aiit.marks', {});
   const byLink = {};
-  all.forEach(a => { byLink[a.link] = a; });
+  const byId = {};
+  const hid = link => { let h = 5381; for (let i = 0; i < link.length; i++) h = ((h << 5) + h + link.charCodeAt(i)) | 0; return (h >>> 0).toString(36); };
+  all.forEach(a => { byLink[a.link] = a; a.id = hid(a.link); if (!byId[a.id]) byId[a.id] = a; });
   const markRead = link => {
     if (!link || read.has(link)) return;
     read.add(link);
@@ -251,13 +270,13 @@
       const on = !!marks[a.link];
       html += '<article class="' + (read.has(a.link) ? 'read' : '') + '">' +
         '<button class="star' + (on ? ' on' : '') + '" type="button" data-link="' + esc(a.link) + '" aria-label="북마크" title="북마크">' + (on ? '★' : '☆') + '</button>' +
-        '<a class="t" data-link="' + esc(a.link) + '" href="' + esc(safeUrl(a.link)) + '" target="_blank" rel="noopener noreferrer">' + esc(ko ? a.title_ko : a.title) + '</a>' +
+        '<a class="t" data-link="' + esc(a.link) + '" href="#/a/' + hid(a.link) + '">' + esc(ko ? a.title_ko : a.title) + '</a>' +
         '<div class="meta"><b>' + esc(a.source) + '</b> · ' + timeLabel(a.t) +
           a.cats.map(c => ' <span class="tag">' + esc(c) + '</span>').join('') + '</div>' +
         ((ko ? a.summary_ko : a.summary) ? '<p class="sum">' + esc(ko ? a.summary_ko : a.summary) + '</p>' : '') +
         (ko ? '<div class="orig">원문: ' + esc(a.title) + '</div>' : '') +
         (a.dups ? '<details class="same"><summary>같은 이슈 ' + a.dups.length + '건 더 보기</summary><ul>' +
-          a.dups.map(d => '<li><a data-link="' + esc(d.link) + '" href="' + esc(safeUrl(d.link)) + '" target="_blank" rel="noopener noreferrer">' +
+          a.dups.map(d => '<li><a data-link="' + esc(d.link) + '" href="#/a/' + hid(d.link) + '">' +
             esc(d.title_ko || d.title) + '</a> <span>' + esc(d.source) + '</span></li>').join('') +
           '</ul></details>' : '') + '</article>';
     });
@@ -289,7 +308,81 @@
     const a = e.target.closest('a[data-link]');
     if (a) { markRead(a.dataset.link); const art = a.closest('article'); if (art && a.classList.contains('t')) art.classList.add('read'); }
   });
-  render();
+  // ---- 기사 요약 페이지 (#/a/<id>) ----
+  const fullTime = t => new Date(t).toLocaleString('ko-KR', { dateStyle: 'medium', timeStyle: 'short' });
+  function findArticle(id) {
+    if (byId[id]) return byId[id];
+    const m = Object.values(marks).find(x => hid(x.link) === id);   // 목록에서 사라진 북마크
+    return m ? Object.assign({}, m, { t: new Date(m.date).getTime(), cats: m.cats || [] }) : null;
+  }
+  function showDetail(id) {
+    const a = findArticle(id);
+    const box = $('detail');
+    if (!a) {
+      box.innerHTML = '<button class="backbtn" id="back" type="button">← 목록으로</button><div class="empty">기사를 찾을 수 없습니다. 목록에서 사라졌을 수 있어요.</div>';
+      return;
+    }
+    markRead(a.link);
+    const ko = a.title_ko && a.title_ko !== a.title;
+    const sum = ko ? (a.summary_ko || a.summary) : a.summary;
+    const on = !!marks[a.link];
+    const same = all.filter(x => x !== a && similar(a, x));
+    document.title = (ko ? a.title_ko : a.title) + ' · AI·IT 뉴스 모음';
+    box.innerHTML =
+      '<button class="backbtn" id="back" type="button">← 목록으로</button>' +
+      '<article class="dcard">' +
+        '<button class="star' + (on ? ' on' : '') + '" type="button" data-link="' + esc(a.link) + '" aria-label="북마크" title="북마크">' + (on ? '★' : '☆') + '</button>' +
+        '<div class="meta"><b>' + esc(a.source) + '</b> · ' + esc(fullTime(a.t)) +
+          (a.cats || []).map(c => ' <span class="tag">' + esc(c) + '</span>').join('') + '</div>' +
+        '<h2>' + esc(ko ? a.title_ko : a.title) + '</h2>' +
+        (ko ? '<div class="orig">원문 제목: ' + esc(a.title) + '</div>' : '') +
+        (sum ? '<p class="dsum">' + esc(sum) + '</p>' : '<p class="dsum none">이 기사는 요약 정보가 제공되지 않습니다. 원문에서 확인해 주세요.</p>') +
+        (ko && a.summary_ko ? '<div class="note">※ 한국어는 자동 번역이라 어색할 수 있습니다.</div>' : '') +
+        '<a class="go" data-link="' + esc(a.link) + '" href="' + esc(safeUrl(a.link)) + '" target="_blank" rel="noopener noreferrer">원문 보기 ↗</a>' +
+        (same.length ? '<div class="sameh">같은 이슈를 다룬 기사</div><ul class="samel">' +
+          same.map(d => '<li><a data-link="' + esc(d.link) + '" href="#/a/' + hid(d.link) + '">' + esc(d.title_ko || d.title) + '</a> <span>' + esc(d.source) + '</span></li>').join('') + '</ul>' : '') +
+      '</article>';
+  }
+
+  let inDetail = false, savedY = 0, navigated = false;
+  function route() {
+    const m = location.hash.match(/^#\/a\/([a-z0-9]+)$/);
+    const header = document.querySelector('header');
+    if (m) {
+      if (!inDetail) savedY = window.scrollY;
+      inDetail = true;
+      $('listView').hidden = true; header.hidden = true; $('detail').hidden = false;
+      showDetail(m[1]);
+      window.scrollTo(0, 0);
+    } else {
+      $('detail').hidden = true; $('listView').hidden = false; header.hidden = false;
+      document.title = 'AI·IT 뉴스 모음';
+      render();   // 읽음 표시 반영
+      if (inDetail) window.scrollTo(0, savedY);
+      inDetail = false;
+    }
+  }
+  const goBack = () => {
+    if (!navigated) { location.hash = ''; return; }
+    const h = location.hash;
+    history.back();
+    setTimeout(() => { if (location.hash === h) location.hash = ''; }, 250);   // 뒤로 가기가 안 먹히는 환경 대비
+  };
+  window.addEventListener('hashchange', () => { navigated = true; route(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && inDetail) goBack(); });
+  $('detail').addEventListener('click', e => {
+    if (e.target.closest('#back')) { goBack(); return; }
+    const star = e.target.closest('.star');
+    if (star) {
+      toggleMark(star.dataset.link);
+      const on = !!marks[star.dataset.link];
+      star.classList.toggle('on', on); star.textContent = on ? '★' : '☆';
+      return;
+    }
+    const a = e.target.closest('a[data-link]');
+    if (a) markRead(a.dataset.link);
+  });
+  route();
 })();
 </script>
 </body>
